@@ -1,0 +1,4 @@
+node_modules/
+.edge-test-profile/
+.chrome-profile/
+*.log
