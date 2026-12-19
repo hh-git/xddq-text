@@ -201,48 +201,95 @@ function petStats(inst) {
   const pf = (0.05 + tm.quality * 0.03) * (1 + (inst.level - 1) * 0.025) * (1 + inst.star * 0.12);
   return { atk: b.atk * pf * 1.15, hp: b.hp * pf * 1.2, def: b.def * pf, spd: b.spd * pf * 0.3 };
 }
+// ===== 战斗属性系统（对应原游戏 EAttributeEnum / SkillMgr / GameConfigDB 上限） =====
+const ATTR_KEY = {
+  Attack_Percentage: 'atkPct', HP_Percentage: 'hpPct', Defense_Percentage: 'defPct', Speed_Percentage: 'spdPct',
+  Stun: 'stun', CriticalHit: 'crit', DoubleAttack: 'combo', Dodge: 'dodge', AttackBack: 'counter', LifeSteal: 'lifesteal',
+  ResistStun: 'rStun', ResistCriticalHit: 'rCrit', ResistDoubleAttack: 'rCombo', ResistDodge: 'rDodge', ResistAttackBack: 'rCounter', ResistLifeSteal: 'rLifesteal',
+  FinalAddDamage: 'finalAdd', FinalReduceDamage: 'finalReduce', AddCriticalDamage: 'critDmgAdd', ReduceCriticalDamage: 'critDmgReduce',
+  AddTreatEffect: 'treatAdd', ReduceTreatEffect: 'treatReduce', AddPetEffect: 'petAdd', ReducePetEffect: 'petReduce',
+  AddAllEffect: 'allAdd', ReduceAllEffect: 'allReduce', AddAllResistEffect: 'allResist', ReduceAllResistEffect: 'allResistReduce',
+  AddDowDamage: 'dowAdd', ReduceDowDamage: 'dowReduce', Parry: 'parry', ReduceParry: 'parryReduce', BreakingArmor: 'breakArmor', ReduceBreakingArmor: 'breakArmorReduce',
+  Shield: 'shield', ReduceShield: 'shieldReduce', DowDouble: 'dowDouble', ReduceDowDouble: 'dowDoubleReduce',
+  PetStifle: 'petStifle', ReducePetStifle: 'petStifleReduce', PetInspire: 'petInspire', ReducePetInspire: 'petInspireReduce'
+};
+// 装备部位副属性（‰）：按原游戏属性枚举（暴击/破甲/抗暴/最终减伤/闪避/连击/反击/击晕/暴伤/吸血/最终增伤/附加效果）分配到 12 部位
+const EQ_SECONDARY = {
+  1: { crit: 1.2, breakArmor: 0.8 }, 2: { rCrit: 1.0, rStun: 0.8 }, 3: { finalReduce: 0.6, rCombo: 0.8 }, 4: { dodge: 1.0, rCounter: 0.6 },
+  5: { combo: 1.0, rDodge: 0.6 }, 6: { counter: 1.0, rCrit: 0.4 }, 7: { combo: 1.0, crit: 0.8 }, 8: { stun: 0.8, rStun: 0.6 },
+  9: { critDmgAdd: 2.0, lifesteal: 0.5 }, 10: { finalAdd: 0.6, finalReduce: 0.4 }, 11: { allAdd: 0.5, allResist: 0.5 }, 12: { petAdd: 0.8, petReduce: 0.5 }
+};
+const PET_SECONDARY = { 1: 'combo', 2: 'crit', 3: 'stun', 4: 'dodge', 5: 'counter', 6: 'lifesteal', 7: 'rCrit' };
+function eqSecondary(inst) {
+  const def = EQ_SECONDARY[inst.type] || {}; const mult = 1 + 0.12 * (inst.lv || 0); const out = {};
+  for (const k of Object.keys(def)) out[k] = Math.round(def[k] * inst.tier * mult);
+  return out;
+}
+function petSecondary(tm, inst) {
+  const k = PET_SECONDARY[tm.type] || 'hpPct';
+  const v = Math.round((tm.quality || 1) * 8 + (inst.level || 1) * 0.8 + (inst.star || 0) * 6);
+  return { key: k, value: v };
+}
 function spPassive(tm, inst) {
-  if (!tm.passives || !tm.passives.length) return { name: '攻击', value: 10 };
+  if (!tm.passives || !tm.passives.length) return { name: '攻击', value: 10, attrType: 'Attack_Percentage', key: 'atkPct' };
   const p = tm.passives[(inst.passive || 0) % tm.passives.length];
-  return { name: p.name, value: Math.round(p.value * (1 + 0.15 * (inst.star || 0)) * 10) / 10 };
+  const lv = 1 + Math.min(18, inst.star || 0);
+  const raw = (p.value || 0) + ((p.upgrade || 0) * (lv - 1));
+  const value = Math.round(raw * (1 + 0.15 * (inst.star || 0)) * 10) / 10;
+  return { name: p.name, value, upgrade: p.upgrade || 0, attrType: p.attrType || 'Attack_Percentage', key: ATTR_KEY[p.attrType] || 'atkPct' };
 }
 function getSpiritMods() {
-  const m = { atkPct: 0, hpPct: 0, defPct: 0, spdPct: 0, crit: 0, combo: 0, stun: 0, dodge: 0, counter: 0, lifesteal: 0, dmgUp: 0, dmgDown: 0, petBoost: 0, healBoost: 0, critDmg: 0 };
+  const m = { atkPct: 0, hpPct: 0, defPct: 0, spdPct: 0 };
+  const add = (k, v) => { if (m[k] === undefined) m[k] = 0; m[k] += v; };
   for (const id of state.activeSpirits) {
     const inst = state.spirits[id], tm = SPIRIT_BY_ID.get(id); if (!inst || !tm) continue;
-    const p = spPassive(tm, inst), v = p.value;
-    switch (p.name) {
-      case '攻击': m.atkPct += v; break; case '生命': m.hpPct += v; break; case '防御': m.defPct += v; break; case '敏捷': m.spdPct += v; break;
-      case '暴击': m.crit += v; break; case '连击': m.combo += v; break; case '击晕': m.stun += v; break; case '闪避': m.dodge += v; break;
-      case '反击': m.counter += v; break; case '吸血': m.lifesteal += v; break; case '最终增伤': m.dmgUp += v; break; case '最终减伤': m.dmgDown += v; break;
-      case '强化灵兽': m.petBoost += v; break; case '强化治疗': m.healBoost += v; break; case '强化暴伤': m.critDmg += v; break;
-    }
+    const p = spPassive(tm, inst); const k = p.key || 'atkPct'; const v = p.value;
+    if (k.endsWith('Pct')) add(k, v / 10); else add(k, v);
   }
   return m;
 }
 function getMountMods() {
   const c = CLOUD_BY_ID.get(state.mount.id), st = state.mount.stage || 1;
-  return { atkPct: st * 5 + (c ? c.primAttack : 0), hpPct: st * 5, defPct: st * 4, spdPct: st * 1 };
+  const cl = D.cloudLevels[clamp(st - 1, 0, D.cloudLevels.length - 1)] || {};
+  const basic = Math.round((cl.basicResist || 0) / 10);
+  return { atkPct: st * 5 + (c ? c.primAttack : 0), hpPct: st * 5, defPct: st * 4, spdPct: st * 1, finalReduce: Math.round((cl.towardsResist || 0) / 10), rStun: basic, rCrit: basic, rCombo: basic, rDodge: basic, rCounter: basic, rLifesteal: basic };
 }
-function getStats() {
-  const b = D.realms[state.realm];
-  const out = { atk: b.atk, hp: b.hp, def: b.def, spd: b.spd };
+function cfgNum(key, def) { const v = Number(D.gameConfig[key]); return Number.isFinite(v) ? v : def; }
+function baseCombatStats(b) {
+  return {
+    atk: b.atk, hp: b.hp, def: b.def, spd: b.spd, atkPct: 0, hpPct: 0, defPct: 0, spdPct: 0,
+    stun: 0, crit: 0, combo: 0, dodge: 0, counter: 0, lifesteal: 0, rStun: 0, rCrit: 0, rCombo: 0, rDodge: 0, rCounter: 0, rLifesteal: 0,
+    finalAdd: 0, finalReduce: 0, critDmgAdd: 0, critDmgReduce: 0, treatAdd: 0, treatReduce: 0, petAdd: 0, petReduce: 0, allAdd: 0, allResist: 0, allReduce: 0, allResistReduce: 0,
+    breakArmor: 0, breakArmorReduce: 0, parry: 0, parryReduce: 0, shield: 0, shieldReduce: 0, dowAdd: 0, dowReduce: 0, dowDouble: 0, dowDoubleReduce: 0, petStifle: 0, petStifleReduce: 0, petInspire: 0, petInspireReduce: 0
+  };
+}
+const COMBAT_MOD_KEYS = ['atkPct', 'hpPct', 'defPct', 'spdPct', 'stun', 'crit', 'combo', 'dodge', 'counter', 'lifesteal', 'rStun', 'rCrit', 'rCombo', 'rDodge', 'rCounter', 'rLifesteal', 'finalAdd', 'finalReduce', 'critDmgAdd', 'critDmgReduce', 'treatAdd', 'treatReduce', 'petAdd', 'petReduce', 'allAdd', 'allResist', 'allReduce', 'allResistReduce', 'breakArmor', 'breakArmorReduce', 'parry', 'parryReduce', 'shield', 'shieldReduce', 'dowAdd', 'dowReduce', 'dowDouble', 'dowDoubleReduce', 'petStifle', 'petStifleReduce', 'petInspire', 'petInspireReduce'];
+function applyMods(out, mods) {
+  for (const k of COMBAT_MOD_KEYS) { if (mods && mods[k]) out[k] = (out[k] || 0) + mods[k]; }
+}
+function getCombatStats() {
+  const b = D.realms[state.realm]; const out = baseCombatStats(b);
   for (const k of Object.keys(state.equipped)) {
     const inst = state.equipments.find(e => e.uid === state.equipped[k]); if (!inst) continue;
     const s = eqStats(inst); out.atk += s.atk; out.hp += s.hp; out.def += s.def; out.spd += s.spd;
+    applyMods(out, eqSecondary(inst));
   }
   for (const id of state.activePets) {
     const inst = state.pets[id]; if (!inst) continue;
+    const tm = PET_BY_ID.get(inst.petId) || PET_BY_ID.get(Number(id)); if (!tm) continue;
     const s = petStats(inst); out.atk += s.atk; out.hp += s.hp; out.def += s.def; out.spd += s.spd;
+    const ps = petSecondary(tm, inst); if (ps.key === 'hpPct') out.hpPct += ps.value / 10; else out[ps.key] = (out[ps.key] || 0) + ps.value;
   }
-  const sm = getSpiritMods(), mm = getMountMods(), xm = getExtraMods();
-  out.atk *= 1 + (sm.atkPct + mm.atkPct + xm.atkPct) / 100;
-  out.hp *= 1 + (sm.hpPct + mm.hpPct + xm.hpPct) / 100;
-  out.def *= 1 + (sm.defPct + mm.defPct + xm.defPct) / 100;
-  out.spd *= 1 + (sm.spdPct + mm.spdPct + xm.spdPct) / 100;
+  applyMods(out, getSpiritMods());
+  applyMods(out, getMountMods());
+  applyMods(out, getExtraMods());
+  out.atk *= 1 + out.atkPct / 100; out.hp *= 1 + out.hpPct / 100; out.def *= 1 + out.defPct / 100; out.spd *= 1 + out.spdPct / 100;
+  out.finalAdd += out.allAdd || 0; out.finalReduce += (out.allResist || 0);
+  out.finalReduce = Math.min(out.finalReduce, cfgNum('ATTRIBUTE_DAMAGE_PROTECT_LIMIT', 700));
   out.power = out.atk * 2 + out.hp * 0.6 + out.def * 4 + out.spd * 2;
   return out;
 }
+function getStats() { return getCombatStats(); }
 function equipScore(inst) { const s = eqStats(inst); return s.atk * 2 + s.hp * 0.6 + s.def * 4 + s.spd * 2; }
 function cultNeed() { const r = D.realms[state.realm]; return Math.max(50, Math.round(r.hp * 1.5 + r.atk * 8)); }
 function realmTitle(i) { return D.realms[i] ? D.realms[i].name : '未知'; }
@@ -490,7 +537,7 @@ function dmgCalc(atk, def) {
   const red = def / (def + atk * 2 + 10);
   return Math.max(1, atk * (1 - red) * (0.9 + Math.random() * 0.2));
 }
-function battleStage(stageId, collect) {
+function legacyBattleStage(stageId, collect) {
   const stage = D.stages[stageId - 1];
   if (!stage) return { win: false, lines: ['已抵达冒险尽头。'], rounds: 0, rewards: null };
   const mon = MON_BY_ID.get(stage.monsters[0]) || { name: '无名妖兽', isBoss: 0 };
@@ -631,6 +678,226 @@ function buyShop(id) {
 // 拓展玩法：由新缓存子包（14 个）与静态 DB 驱动的第二批系统
 // ================================================================
 
+// ================================================================
+// 统一战斗引擎：速度 → 闪避 → 连击 → 暴击 → 最终增伤/减伤 → 击晕 → 反击 → 吸血
+// 属性单位与原游戏一致：暴击/连击/闪避/击晕/反击/吸血/抗性等为‰（值 ÷ 10 = 面板 %）
+// 上限取自 GameConfigDB：ATTRIBUTE_CRITICAL_CAP / EVASION_CAP / STAN_CAP / CONTINUE_CAP /
+// CONTINUE_DAMP / ATKBACK_CAP / SUCKBLOOD_CAP / CRITICAL_DAMAGE_BASE / DAMAGE_PROTECT_LIMIT
+// ================================================================
+const NAME2KEY = { '暴击': 'crit', '吸血': 'lifesteal', '连击': 'combo', '闪避': 'dodge', '反击': 'counter', '击晕': 'stun', '最终增伤': 'finalAdd', '最终减伤': 'finalReduce', '强化暴伤': 'critDmgAdd', '强化治疗': 'treatAdd', '强化灵兽': 'petAdd' };
+function enemyCombatStats(name, boss, rr, mult) {
+  mult = mult || 1;
+  return {
+    name: name || '妖兽',
+    atk: rr.atk * (boss ? 1.85 : 1.08) * mult, hp: rr.hp * (boss ? 5.5 : 3.0) * mult, def: rr.def * (boss ? 1.5 : 0.85) * mult, spd: rr.spd * (boss ? 1.12 : 1.0) * mult,
+    atkPct: 0, hpPct: 0, defPct: 0, spdPct: 0,
+    stun: boss ? 120 : 40, crit: boss ? 100 : 30, combo: boss ? 80 : 25, dodge: boss ? 70 : 25, counter: boss ? 50 : 20, lifesteal: boss ? 30 : 10,
+    rStun: 20, rCrit: 20, rCombo: 15, rDodge: 15, rCounter: 15, rLifesteal: 20,
+    finalAdd: 0, finalReduce: 0, critDmgAdd: 0, critDmgReduce: 0, treatAdd: 0, treatReduce: 0, petAdd: 0, petReduce: 0, allAdd: 0, allResist: 0,
+    breakArmor: 0, breakArmorReduce: 0, parry: 0, parryReduce: 0, shield: 0, shieldReduce: 0
+  };
+}
+function getActiveSpiritSkills() {
+  return state.activeSpirits.map(id => {
+    const inst = state.spirits[id]; const tm = SPIRIT_BY_ID.get(id); if (!inst || !tm) return null;
+    const sk = D.skills[tm.activeSkill]; if (!sk) return null;
+    const sp = sk.params || [];
+    return { inst, tm, sk, desc: sk.desc || '', p0: sp[0] || 0, p1: sp[1] || 0, p2: sp[2] || 0, p3: sp[3] || 0, gained: false, onHit: null, gain: null, cd: 0 };
+  }).filter(Boolean);
+}
+function runBattle(opts) {
+  opts = opts || {};
+  const P = getCombatStats();
+  const E = enemyCombatStats(opts.enemyName, !!opts.boss, opts.rr || D.realms[0], opts.mult || 1);
+  const lines = [opts.header || `【对战】${E.name} 现身！`];
+  const p = Object.assign({}, P); const e = Object.assign({}, E);
+  p.hpMax = p.hp; e.hpMax = e.hp;
+  const maxRounds = opts.maxRounds || 20;
+  const cfgCritCap = cfgNum('ATTRIBUTE_CRITICAL_CAP', 1000), cfgEvaCap = cfgNum('ATTRIBUTE_EVASION_CAP', 800), cfgStunCap = cfgNum('ATTRIBUTE_STAN_CAP', 800);
+  const cfgComboCap = cfgNum('ATTRIBUTE_CONTINUE_CAP', 1000), cfgComboDamp = cfgNum('ATTRIBUTE_CONTINUE_DAMP', 500), cfgCounterCap = cfgNum('ATTRIBUTE_ATKBACK_CAP', 800);
+  const cfgSuckCap = cfgNum('ATTRIBUTE_SUCKBLOOD_CAP', 10000), cfgCritDmgBase = cfgNum('ATTRIBUTE_CRITICAL_DAMAGE_BASE', 2000);
+  const pets = getActivePetSkills();
+  const spirits = getActiveSpiritSkills();
+  for (const sp of spirits) {
+    const desc = sp.desc;
+    const hitMatch = desc.match(/每次被击后增加\{0\}(暴击|吸血|连击|闪避|反击|击晕)/);
+    if (hitMatch) sp.onHit = { key: NAME2KEY[hitMatch[1]] || 'crit', label: hitMatch[1], step: sp.p0, max: sp.p1 || 1, count: 0 };
+    const gainMatch = desc.match(/第\{1\}回合获得\{0\}(暴击|吸血|连击|闪避|反击|击晕)/);
+    if (gainMatch) sp.gain = { key: NAME2KEY[gainMatch[1]] || 'crit', label: gainMatch[1], round: sp.p1 || 1 };
+    if (/间隔\{1\}回合|每隔\{1\}回合/.test(desc)) sp.cd = Math.max(1, sp.p1 || 3);
+  }
+  let pAtkNext = 1, pDefNext = 1, eDefNext = 1, eStun = 0, pStun = 0;
+  let win = false, rounds = 0;
+
+  function chance(v) { return clamp(v / 1000, 0, 1); }
+  function critChance(atk, def) { return Math.min(chance((atk.crit || 0) - (def.rCrit || 0)), cfgCritCap / 1000); }
+  function dodgeChance(def, atk) { return Math.min(chance((def.dodge || 0) - (atk.rDodge || 0)), cfgEvaCap / 1000); }
+  function stunChance(atk, def) { return Math.min(chance((atk.stun || 0) - (def.rStun || 0)), cfgStunCap / 1000); }
+  function comboChance(atk, def) { return Math.min(chance((atk.combo || 0) - (def.rCombo || 0)), cfgComboCap / 1000); }
+  function counterChance(def, atk) { return Math.min(chance((def.counter || 0) - (atk.rCounter || 0)), cfgCounterCap / 1000); }
+  function calcDamage(atkVal, defVal, atkS, defS, isCrit, isPet) {
+    let d = Math.max(1, atkVal * (1 - defVal / (defVal + atkVal * 2 + 10)));
+    d *= 0.9 + Math.random() * 0.2;
+    if (isCrit) d *= Math.max(0.5, (cfgCritDmgBase + (atkS.critDmgAdd || 0) - (defS.critDmgReduce || 0)) / 1000);
+    const fin = 1 + ((atkS.finalAdd || 0) - (defS.finalReduce || 0)) / 1000;
+    d *= clamp(fin, 0.1, 5);
+    if (isPet) d *= clamp(1 + ((((atkS.petAdd || 0) + (atkS.petInspire || 0)) - ((defS.petReduce || 0) + (defS.petStifle || 0))) / 1000), 0.1, 5);
+    return Math.max(1, d);
+  }
+  function hitTarget(target, raw, attacker, isPet) {
+    let dmg = Math.max(1, Math.round(raw));
+    const shield = target.shield || 0;
+    if (shield > 0) {
+      const absorbed = Math.min(shield, dmg); target.shield = shield - absorbed; dmg -= absorbed;
+      if (absorbed > 0) lines.push(`　└ 护盾吸收 ${fmt(absorbed)} 伤害（剩余护盾 ${fmt(target.shield)}）。`);
+    }
+    if (dmg > 0) target.hp -= dmg;
+    if (!isPet && dmg > 0) {
+      const ls = clamp(((attacker.lifesteal || 0) - (target.rLifesteal || 0)) / 1000, 0, cfgSuckCap / 1000);
+      if (ls > 0) {
+        const heal = Math.min(attacker.hpMax - attacker.hp, Math.round(dmg * ls));
+        if (heal > 0) { attacker.hp += heal; lines.push(`　└ ${attacker === p ? '你' : attacker.name}吸血恢复 ${fmt(heal)} 生命。`); }
+      }
+    }
+    return dmg;
+  }
+  function playerAct(round, curPAtk, curEDef, curPDef) {
+    if (pStun > 0) { pStun--; lines.push(`第${round}回合：你被定身，无法出手。`); return; }
+    const dodge = dodgeChance(e, p);
+    if (Math.random() < dodge) { lines.push(`第${round}回合：你出手，${e.name}闪避了攻击（闪避 ${(dodge * 100).toFixed(1)}%）。`); return; }
+    let hits = 1; if (Math.random() < comboChance(p, e)) hits += 1;
+    let mult = 1;
+    for (let h = 0; h < hits && e.hp > 0; h++) {
+      if (h > 0) mult *= cfgComboDamp / 1000;
+      const crit = Math.random() < critChance(p, e);
+      let defVal = curEDef;
+      const bk = clamp(((p.breakArmor || 0) - (e.breakArmorReduce || 0)) / 1000, 0, 0.7); if (bk > 0) defVal *= (1 - bk);
+      const raw = calcDamage(curPAtk * mult, defVal, p, e, crit, false);
+      hitTarget(e, raw, p, false);
+      lines.push(`第${round}回合：你出手${h > 0 ? '（连击）' : ''}${crit ? '（暴击）' : ''}，造成 ${fmt(raw)} 伤害（${e.name} 剩余 ${fmt(Math.max(0, e.hp))}）。`);
+      if (h === 0 && e.hp > 0 && Math.random() < stunChance(p, e)) { eStun = Math.max(eStun, 1); lines.push(`　└ ${e.name}被击晕 1 回合！`); }
+      if (e.hp > 0 && h === 0 && Math.random() < counterChance(e, p)) {
+        const cd = calcDamage(e.atk, curPDef, e, p, false, false); hitTarget(p, cd, e, false);
+        lines.push(`　└ ${e.name}反击，造成 ${fmt(cd)} 伤害（你剩余 ${fmt(Math.max(0, p.hp))}）。`);
+        if (p.hp <= 0) return;
+      }
+    }
+  }
+  function enemyAct(round, curPDef, curPAtk, curEDef) {
+    if (eStun > 0) { eStun--; lines.push(`第${round}回合：${e.name}被定身，无法出手。`); return; }
+    const dodge = dodgeChance(p, e);
+    if (Math.random() < dodge) { lines.push(`第${round}回合：${e.name}出手，你闪避了攻击（闪避 ${(dodge * 100).toFixed(1)}%）。`); return; }
+    let hits = 1; if (Math.random() < comboChance(e, p)) hits += 1;
+    let mult = 1;
+    for (let h = 0; h < hits && p.hp > 0; h++) {
+      if (h > 0) mult *= cfgComboDamp / 1000;
+      const crit = Math.random() < critChance(e, p);
+      const raw = calcDamage(e.atk * mult, curPDef, e, p, crit, false);
+      hitTarget(p, raw, e, false);
+      lines.push(`第${round}回合：${e.name}出手${h > 0 ? '（连击）' : ''}${crit ? '（暴击）' : ''}，造成 ${fmt(raw)} 伤害（你剩余 ${fmt(Math.max(0, p.hp))}）。`);
+      if (h === 0 && p.hp > 0 && Math.random() < stunChance(e, p)) { pStun = Math.max(pStun, 1); lines.push(`　└ 你被击晕 1 回合！`); }
+      if (p.hp > 0 && h === 0 && Math.random() < counterChance(p, e)) {
+        const cd = calcDamage(curPAtk, curEDef, p, e, false, false); hitTarget(e, cd, p, false);
+        lines.push(`　└ 你反击，造成 ${fmt(cd)} 伤害（${e.name} 剩余 ${fmt(Math.max(0, e.hp))}）。`);
+      }
+      if (p.hp > 0) {
+        for (const sp of spirits) if (sp.onHit && sp.onHit.count < sp.onHit.max) {
+          sp.onHit.count++; p[sp.onHit.key] = (p[sp.onHit.key] || 0) + sp.onHit.step;
+          lines.push(`　└ ${sp.tm.name}「${sp.sk.name}」触发：${sp.onHit.label}+${(sp.onHit.step / 10).toFixed(1)}%（${sp.onHit.count}/${sp.onHit.max}）。`);
+        }
+      }
+      if (e.hp <= 0) return;
+    }
+  }
+
+  for (let round = 1; round <= maxRounds; round++) {
+    rounds = round;
+    const curPAtk = p.atk * pAtkNext, curPDef = p.def * pDefNext, curEDef = e.def * eDefNext;
+    pAtkNext = 1; pDefNext = 1; eDefNext = 1;
+    if (p.spd >= e.spd) {
+      playerAct(round, curPAtk, curEDef, curPDef); if (e.hp <= 0) { win = true; break; } if (p.hp <= 0) break;
+      enemyAct(round, curPDef, curPAtk, curEDef); if (e.hp <= 0) { win = true; break; } if (p.hp <= 0) break;
+    } else {
+      enemyAct(round, curPDef, curPAtk, curEDef); if (e.hp <= 0) { win = true; break; } if (p.hp <= 0) break;
+      playerAct(round, curPAtk, curEDef, curPDef); if (e.hp <= 0) { win = true; break; } if (p.hp <= 0) break;
+    }
+    // 灵兽主动技能
+    for (const pk of pets) {
+      if (round % pk.cd !== 0) continue;
+      if (/治疗/.test(pk.desc)) {
+        const treat = clamp(1 + ((p.treatAdd || 0) + (p.petInspire || 0) - (e.treatReduce || 0) - (e.petStifle || 0)) / 1000, 0.1, 5);
+        const real = Math.min(p.hpMax - p.hp, Math.round(curPAtk * pk.p0 / 100 * treat)); p.hp += real;
+        lines.push(`第${round}回合：${pk.tm.name}施展「${pk.sk.name}」，为你恢复 ${fmt(real)} 生命。`);
+      } else {
+        const raw = calcDamage(curPAtk * pk.p0 / 100, curEDef, p, e, false, true); hitTarget(e, raw, p, true);
+        lines.push(`第${round}回合：${pk.tm.name}施展「${pk.sk.name}」，造成 ${fmt(raw)} 伤害（${e.name} 剩余 ${fmt(Math.max(0, e.hp))}）。`);
+      }
+      if (/提升主角下回合/.test(pk.desc) && /攻击/.test(pk.desc)) { pAtkNext *= (1 + pk.p2 / 100); lines.push(`　└ 你下一回合攻击提升 ${pk.p2}%。`); }
+      if (/提升主角下回合/.test(pk.desc) && /防御/.test(pk.desc)) { pDefNext *= (1 + pk.p2 / 100); lines.push(`　└ 你下一回合防御提升 ${pk.p2}%。`); }
+      if (/降低目标下回合/.test(pk.desc) && /防御/.test(pk.desc)) { eDefNext *= Math.max(0.1, 1 - pk.p2 / 100); lines.push(`　└ ${e.name}下一回合防御降低 ${pk.p2}%。`); }
+      if (/击晕敌人/.test(pk.desc)) { eStun = Math.max(eStun, Math.round(pk.p2)); lines.push(`　└ ${e.name}被击晕 ${Math.round(pk.p2)} 回合！`); }
+      if (e.hp <= 0) { win = true; break; }
+    }
+    if (win) break;
+    // 精怪主动技能
+    for (const sp of spirits) {
+      const desc = sp.desc;
+      if (sp.gain && round === sp.gain.round && !sp.gained) {
+        sp.gained = true; p[sp.gain.key] = (p[sp.gain.key] || 0) + sp.p0;
+        lines.push(`第${round}回合：${sp.tm.name}「${sp.sk.name}」发动，你的${sp.gain.label}+${(sp.p0 / 10).toFixed(1)}%。`);
+      }
+      if (sp.cd && round % sp.cd === 0) {
+        if (/治疗/.test(desc)) {
+          const treat = clamp(1 + ((p.treatAdd || 0) - (e.treatReduce || 0)) / 1000, 0.1, 5);
+          const real = Math.min(p.hpMax - p.hp, Math.round(curPAtk * sp.p0 / 100 * treat)); p.hp += real;
+          lines.push(`第${round}回合：${sp.tm.name}「${sp.sk.name}」恢复 ${fmt(real)} 生命。`);
+        } else if (/造成/.test(desc)) {
+          const raw = calcDamage(curPAtk * sp.p0 / 100, curEDef, p, e, false, true); hitTarget(e, raw, p, true);
+          lines.push(`第${round}回合：${sp.tm.name}「${sp.sk.name}」造成 ${fmt(raw)} 伤害（${e.name} 剩余 ${fmt(Math.max(0, e.hp))}）。`);
+        }
+        if (/提升主角/.test(desc)) {
+          if (/攻击/.test(desc)) { pAtkNext *= 1 + sp.p2 / 100; lines.push(`　└ 你下回合攻击提升 ${sp.p2}%。`); }
+          if (/防御/.test(desc)) { pDefNext *= 1 + sp.p2 / 100; lines.push(`　└ 你下回合防御提升 ${sp.p2}%。`); }
+          if (/闪避/.test(desc)) { p.dodge += sp.p2; }
+          if (/暴击/.test(desc) && !/暴击伤害/.test(desc)) { p.crit += sp.p2; }
+          if (/连击/.test(desc)) { p.combo += sp.p2; }
+          if (/吸血/.test(desc)) { p.lifesteal += sp.p2; }
+          if (/最终增伤/.test(desc)) { p.finalAdd += sp.p2; }
+          if (/强化灵兽/.test(desc)) { p.petAdd += sp.p2; }
+          if (/强化暴伤/.test(desc)) { p.critDmgAdd += sp.p2; }
+          if (/强化治疗/.test(desc)) { p.treatAdd += sp.p2; }
+        }
+        if (/降低目标|降低敌人/.test(desc)) {
+          if (/防御/.test(desc)) { eDefNext *= Math.max(0.1, 1 - sp.p2 / 100); lines.push(`　└ ${e.name}下回合防御降低 ${sp.p2}%。`); }
+          else if (/攻击/.test(desc)) { e.atk *= Math.max(0.1, 1 - sp.p2 / 100); lines.push(`　└ ${e.name}攻击降低 ${sp.p2}%。`); }
+        }
+        if (/击晕敌人/.test(desc)) { eStun = Math.max(eStun, Math.round(sp.p2)); lines.push(`　└ ${e.name}被击晕 ${Math.round(sp.p2)} 回合！`); }
+      }
+      if (e.hp <= 0) { win = true; break; }
+    }
+    if (win) break;
+  }
+  if (!win && e.hp <= 0) win = true;
+  if (win) lines.push(`✦ 你击败了 ${e.name}！耗时 ${rounds} 回合。`);
+  else if (p.hp <= 0) lines.push(`✧ 你被 ${e.name} 击败，需提升实力后再来。`);
+  else lines.push(`✧ ${maxRounds} 回合未能分胜负，暂退。`);
+  return { win, lines, rounds };
+}
+function battleStage(stageId, collect) {
+  const stage = D.stages[stageId - 1];
+  if (!stage) return { win: false, lines: ['已抵达冒险尽头。'], rounds: 0, rewards: null };
+  const mon = MON_BY_ID.get(stage.monsters[0]) || { name: '无名妖兽', isBoss: 0 };
+  const lvlId = stage.levels[0] || stageId;
+  const rr = D.realms[clamp(lvlId - 1, 0, D.realms.length - 1)];
+  const boss = !!mon.isBoss || stage.monsters.length > 1;
+  const res = runBattle({ header: `【第 ${stageId} 关 · ${stage.chapter} 章】${mon.name}${boss ? '（妖王）' : ''} 现身！`, enemyName: mon.name, boss, rr, mult: 1, maxRounds: 20 });
+  res.rewards = res.win ? stage.rewards : null;
+  return res;
+}
+function fightEnemy(title, monName, boss, rr) {
+  return runBattle({ header: title, enemyName: monName, boss, rr, mult: 1, maxRounds: 20 });
+}
+
 function getActivePetSkills() {
   return state.activePets.map(id => state.pets[id]).filter(Boolean).map(inst => {
     const tm = PET_BY_ID.get(inst.petId); const sk = tm ? D.skills[tm.activeSkill] : null; if (!sk) return null;
@@ -639,7 +906,7 @@ function getActivePetSkills() {
   }).filter(Boolean);
 }
 // 通用回合战斗：给镇妖塔 / 命途试炼 / 职业试炼 复用
-function fightEnemy(title, monName, boss, rr) {
+function legacyFightEnemy(title, monName, boss, rr) {
   const ps = getStats();
   const pAtk = ps.atk, pDef = ps.def, pSpd = ps.spd, pHpMax = ps.hp;
   let pHp = ps.hp;
@@ -706,12 +973,7 @@ function getExtraMods() {
     const tm = NEIDAN_BY_ID.get(Number(id)), lv = state.neidan.owned[id]; if (!tm) continue;
     const p = tm.quality * 0.8 + lv * 0.5; add(p, p, 0, 0);
   }
-  // 道玉（已镶嵌）
-  for (const type of Object.keys(state.gems.equipped || {})) {
-    const tm = GEM_BY_ID.get(Number(state.gems.equipped[type])); if (!tm) continue;
-    const p = tm.level * (tm.type === 1 ? 2.0 : 1.2);
-    if (tm.type === 1) add(p, 0, 0, 0); else if (tm.type === 2) add(0, p, 0, 0); else if (tm.type === 3) add(0, 0, p, 0); else if (tm.type === 4) add(0, 0, 0, p); else add(p * 0.5, p * 0.5, p * 0.4, 0);
-  }
+  // 道玉（已镶嵌）：在下方按 GemstoneDB.attrType 映射到原游戏属性枚举（21~30）
   // 天赋
   for (const id of Object.keys(state.talents.owned || {})) {
     const tm = TALENT_BY_ID.get(Number(id)), lv = state.talents.owned[id]; if (!tm) continue;
@@ -770,6 +1032,76 @@ function getExtraMods() {
     const p = (c.level || 1) * 0.8 + (c.explores || 0) * 0.02;
     add(p, p, p * 0.8, 0);
   }
+
+  // ===== 战斗副属性（原游戏属性单位为‰，面板显示 = 值 ÷ 10 %） =====
+  const S = (k, v) => { if (v) m[k] = (m[k] || 0) + v; };
+  // 神通：按类型附加 暴击/连击/击晕/闪避/最终增伤
+  for (const id of Object.keys(state.magics.levels || {})) {
+    const tm = MAGIC_BY_ID.get(Number(id)), lv = state.magics.levels[id]; if (!tm) continue;
+    const v = tm.quality * 6 + lv * 2; const t = tm.type % 5;
+    if (t === 1) S('crit', v); else if (t === 2) S('combo', v); else if (t === 3) S('stun', v); else if (t === 4) S('dodge', v); else S('finalAdd', v);
+  }
+  // 法宝：暴击伤害、最终增伤
+  for (const id of Object.keys(state.treasures.owned || {})) {
+    const tm = TREASURE_BY_ID.get(Number(id)); if (!tm) continue; const n = state.treasures.owned[id];
+    S('critDmgAdd', tm.quality * 8 * (1 + (n - 1) * 0.15)); S('finalAdd', tm.quality * 3 * (1 + (n - 1) * 0.15));
+  }
+  // 内丹：按五行类型附加副属性
+  for (const id of Object.keys(state.neidan.owned || {})) {
+    const tm = NEIDAN_BY_ID.get(Number(id)), lv = state.neidan.owned[id]; if (!tm) continue;
+    const v = tm.quality * 8 + lv * 3; const t = tm.type;
+    if (t === 1) S('crit', v); else if (t === 2) S('combo', v); else if (t === 3) S('rCrit', v); else if (t === 4) S('lifesteal', v); else S('stun', v);
+  }
+  // 道玉：GemstoneDB.attrType 直接对应原游戏属性枚举 21~30
+  const GEM_ATTR = { 21: 'finalAdd', 22: 'finalReduce', 23: 'critDmgAdd', 24: 'critDmgReduce', 25: 'treatAdd', 26: 'treatReduce', 27: 'petAdd', 28: 'petReduce', 29: 'allAdd', 30: 'allResist' };
+  for (const type of Object.keys(state.gems.equipped || {})) {
+    const tm = GEM_BY_ID.get(Number(state.gems.equipped[type])); if (!tm) continue;
+    S(GEM_ATTR[tm.attrType] || 'finalAdd', tm.level * 12);
+  }
+  // 天赋：类型循环对应 暴击/连击/击晕/闪避/反击
+  for (const id of Object.keys(state.talents.owned || {})) {
+    const tm = TALENT_BY_ID.get(Number(id)), lv = state.talents.owned[id]; if (!tm) continue;
+    const v = tm.quality * 5 + lv * 2; const arr = ['crit', 'combo', 'stun', 'dodge', 'counter'];
+    S(arr[((tm.type || 1) - 1) % 5], v);
+  }
+  // 庭院：治疗强化、最终减伤
+  S('treatAdd', yl * 4); S('finalReduce', yl * 3);
+  // 命牌/命书：按命书卷册循环各类副属性
+  for (const id of Object.keys(state.destiny.cards || {})) {
+    const tm = DESTINY_CARD_BY_ID.get(Number(id)); if (!tm) continue;
+    const arr = ['crit', 'combo', 'stun', 'dodge', 'counter', 'lifesteal', 'rCrit', 'rCombo', 'rDodge', 'rCounter', 'rLifesteal', 'rStun', 'finalAdd'];
+    S(arr[(tm.bookId - 1) % arr.length], tm.quality * 7);
+  }
+  // 珍宝阁：最终增伤/减伤/暴击伤害
+  for (const id of Object.keys(state.auction.owned || {})) {
+    const o = state.auction.owned[id]; const q = (o && o.quality) || 0;
+    S('finalAdd', (q + 1) * 8); S('finalReduce', (q + 1) * 5); S('critDmgAdd', (q + 1) * 10);
+  }
+  // 神器：最终增伤/减伤/暴伤
+  for (const id of Object.keys(state.artifacts.owned || {})) {
+    const n = state.artifacts.owned[id]; S('finalAdd', n * 12); S('finalReduce', n * 8); S('critDmgAdd', n * 10);
+  }
+  // 星图/灵脉：暴击/连击 与 吸血/治疗
+  const starLv = state.star.level || 0; S('crit', Math.floor(starLv / 4) * 3); S('combo', Math.floor(starLv / 5) * 3);
+  const reikiLv = state.reiki.level || 0; S('lifesteal', reikiLv * 12); S('treatAdd', reikiLv * 8);
+  // 门徒：连击/闪避
+  for (const pu of (state.pupils.list || [])) { S('combo', pu.quality * 8 + pu.level); S('dodge', pu.quality * 6); }
+  // 职业：按职业类型附加 暴击/连击/击晕/反击
+  const carr = ['crit', 'combo', 'stun', 'counter']; S(carr[((state.career.id || 1) - 1) % 4], (state.career.wins || 0) * 6);
+  // 丹道/垂钓/助手
+  S('treatAdd', (state.elixir.crafted || 0) * 3); S('crit', Math.floor((state.fish.casts || 0) / 50) * 4);
+  for (const id of Object.keys((state.assistant && state.assistant.owned) || {})) {
+    const tm = ASSISTANT_CHARA_BY_ID.get(Number(id)), n = state.assistant.owned[id]; if (!tm) continue;
+    S(['crit', 'combo', 'stun', 'dodge', 'counter', 'lifesteal'][(tm.id || 0) % 6], (tm.quality || 1) * n * 4);
+  }
+  // 妖盟：抗性、最终减伤
+  if (state.union && state.union.created) {
+    let lv2 = 1; for (const r of D.union.levels) { if (r.experience > 0 && state.union.exp >= r.experience) lv2 = Math.max(lv2, r.id + 1); } lv2 = Math.min(19, lv2);
+    S('rCrit', (lv2 - 1) * 6); S('rStun', (lv2 - 1) * 6); S('finalReduce', (state.union.wins || 0) * 8);
+  }
+  // 洞府：最终增伤；转世：最终减伤
+  S('finalAdd', ((state.cave && state.cave.level) || 1) * 10);
+  S('finalReduce', (state.rebirth && state.rebirth.count ? state.rebirth.count : 0) * 20);
   return m;
 }
 
@@ -1112,7 +1444,7 @@ function activityArena() {
 
 // ---------- render ----------
 const TABS = [
-  ['tree', '仙树伐木', '修行'], ['equip', '装备', '修行'], ['realm', '境界渡劫', '修行'], ['adv', '冒险', '修行'], ['tower', '镇妖塔', '修行'],
+  ['tree', '仙树伐木', '修行'], ['equip', '装备', '修行'], ['combat', '战斗属性', '修行'], ['realm', '境界渡劫', '修行'], ['adv', '冒险', '修行'], ['tower', '镇妖塔', '修行'],
   ['pet', '灵兽', '灵宠'], ['ancient', '太古灵兽', '灵宠'], ['spirit', '精怪', '灵宠'], ['mount', '座驾', '灵宠'], ['neidan', '内丹', '灵宠'],
   ['destiny', '命途·命牌', '玩法'], ['elixir', '丹道', '玩法'], ['fishing', '垂钓', '玩法'], ['yard', '庭院', '玩法'], ['auction', '珍宝阁', '玩法'], ['gem', '道玉', '玩法'],
   ['union', '妖盟', '玩法'], ['cave', '洞府', '玩法'],
@@ -1847,6 +2179,37 @@ function renderCave() {
   return h + `</div>`;
 }
 
+function renderCombat() {
+  const c = getCombatStats();
+  const pc = v => (v / 10).toFixed(1) + '%';
+  const baseRows = [
+    ['攻击', fmt(c.atk)], ['生命', fmt(c.hp)], ['防御', fmt(c.def)], ['身法', fmt(c.spd)], ['妖力', fmt(c.power)],
+    ['攻击加成', c.atkPct.toFixed(1) + '%'], ['生命加成', c.hpPct.toFixed(1) + '%'], ['防御加成', c.defPct.toFixed(1) + '%'], ['身法加成', c.spdPct.toFixed(1) + '%'],
+    ['击晕', pc(c.stun)], ['暴击', pc(c.crit)], ['连击', pc(c.combo)], ['闪避', pc(c.dodge)], ['反击', pc(c.counter)], ['吸血', pc(c.lifesteal)],
+    ['抗晕', pc(c.rStun)], ['抗暴', pc(c.rCrit)], ['抗连击', pc(c.rCombo)], ['抗闪避', pc(c.rDodge)], ['抗反击', pc(c.rCounter)], ['抗吸血', pc(c.rLifesteal)],
+    ['最终增伤', pc(c.finalAdd || 0)], ['最终减伤', pc(c.finalReduce || 0)], ['暴击伤害', ((cfgNum('ATTRIBUTE_CRITICAL_DAMAGE_BASE', 2000) + (c.critDmgAdd || 0) - (c.critDmgReduce || 0)) / 10).toFixed(1) + '%'],
+    ['暴伤追加', pc(c.critDmgAdd || 0)], ['暴伤减免', pc(c.critDmgReduce || 0)], ['治疗强化', pc(c.treatAdd || 0)], ['治疗削弱', pc(c.treatReduce || 0)], ['灵兽强化', pc(c.petAdd || 0)], ['灵兽削弱', pc(c.petReduce || 0)],
+    ['破甲', pc(c.breakArmor || 0)], ['抗破甲', pc(c.breakArmorReduce || 0)]
+  ];
+  let h = `<h2>战斗属性</h2><div class="desc">本页对应原游戏 EAttributeEnum 与 GameConfigDB 战斗上限，展示所有玩法系统对战斗机制/数值的汇总影响（属性值单位‰，面板显示 = 值 ÷ 10）。</div>`;
+  h += `<div class="card" style="margin-top:10px"><div class="title"><span>面板属性</span></div><div class="grid3" style="margin-top:6px">` +
+    baseRows.map(r => `<div class="stat"><span class="label">${r[0]}</span><b>${r[1]}</b></div>`).join('') + `</div></div>`;
+  h += `<div class="grid2" style="margin-top:10px"><div class="card"><div class="title"><span>原游戏战斗规则与上限</span></div><div class="small">` +
+    `暴击上限 ${(cfgNum('ATTRIBUTE_CRITICAL_CAP', 1000) / 10)}% · 闪避上限 ${(cfgNum('ATTRIBUTE_EVASION_CAP', 800) / 10)}% · 击晕上限 ${(cfgNum('ATTRIBUTE_STAN_CAP', 800) / 10)}%<br>` +
+    `连击上限 ${(cfgNum('ATTRIBUTE_CONTINUE_CAP', 1000) / 10)}% · 连击衰减 ${(cfgNum('ATTRIBUTE_CONTINUE_DAMP', 500) / 10)}% · 反击上限 ${(cfgNum('ATTRIBUTE_ATKBACK_CAP', 800) / 10)}%<br>` +
+    `吸血上限 ${(cfgNum('ATTRIBUTE_SUCKBLOOD_CAP', 10000) / 10)}% · 暴击伤害基础 ${(cfgNum('ATTRIBUTE_CRITICAL_DAMAGE_BASE', 2000) / 10)}% · 最终减伤上限 ${(cfgNum('ATTRIBUTE_DAMAGE_PROTECT_LIMIT', 700) / 10)}%</div></div>` +
+    `<div class="card"><div class="title"><span>战斗流程（文字版实现）</span></div><div class="small">1. 身法高者先手，双方轮流出手，最多 20 回合。<br>2. 攻击时先判定目标闪避（闪避 − 攻击方抗闪避），再判定连击（连击 − 抗连击；连击追加伤害按 CONTINUE_DAMP 递减）。<br>3. 每段伤害判定暴击（暴击 − 抗暴），暴击倍率 = (CRITICAL_DAMAGE_BASE + 暴伤追加 − 暴伤减免) ÷ 1000。<br>4. 最终伤害 = 基础伤害 × (1 + 最终增伤 − 最终减伤)，最终减伤上限 70%。<br>5. 命中后判定击晕（1 回合）、目标反击（反击 − 抗反击）；造成伤害时按（吸血 − 抗吸血）回复生命。<br>6. 灵兽/精怪技能每 N 回合触发：伤害受强化灵兽/弱化灵兽影响，治疗受强化治疗/弱化治疗影响。</div></div></div>`;
+  h += `<div class="card" style="margin-top:10px"><div class="title"><span>各玩法对战斗的影响（本轮接入）</span></div><ul class="plain small">` +
+    `<li><b>境界</b>：RealmsDB 提供基础攻击/生命/防御/身法（4500 重）。</li>` +
+    `<li><b>装备</b>：12 部位基础攻/血/防/身法；各部位按阶数/强化提供副属性（武器暴击+破甲、头部抗暴+抗晕、衣服最终减伤+抗连击、鞋履闪避+抗反击、项圈连击+抗闪避、腰带反击+抗暴、护腕连击+暴击、宝珠击晕+抗晕、法器暴伤+吸血、秘宝最终增伤/减伤、信物全效果增减、傀儡灵兽强化/弱化）。</li>` +
+    `<li><b>灵兽</b>：上阵灵兽提供基础属性；按类型提供连击/暴击/击晕/闪避/反击/吸血/抗暴被动；主动技能造成伤害/治疗/增益/击晕/减防，受强化/弱化灵兽与治疗属性影响。</li>` +
+    `<li><b>精怪</b>：被动按 GameSkillDB.type 经 SkillMgr.skillTypeToAttributeEnum 映射为真实属性（击晕/暴击/连击/闪避/反击/吸血/抗性/最终增伤/减伤/暴伤/治疗/灵兽等）；主动技能“第 N 回合获得属性”“受击叠加”“间隔回合造成伤害/治疗/强化”接入战斗引擎。</li>` +
+    `<li><b>座驾</b>：阶数提供攻/血/防/身法百分比；NewCloudLevelDB.basicResist/towardsResist 转为六抗与最终减伤。</li>` +
+    `<li><b>道玉</b>：GemstoneDB.attrType 21~30 直接映射：最终增伤/减伤、灵兽强化/弱化、治疗强化/弱化、暴伤追加/减免、全效果增伤/全抗性。</li>` +
+    `<li><b>内丹 / 天赋 / 命牌 / 命书 / 法宝 / 神通 / 珍宝阁 / 神器 / 星图 / 灵脉 / 庭院 / 门徒 / 职业 / 助手 / 妖盟 / 洞府 / 转世</b>：除基础属性百分比外，各自追加暴击、连击、击晕、闪避、反击、吸血、抗暴、最终增伤/减伤、暴伤、治疗与灵兽修正等副属性（详见 getExtraMods 实现与 combat_analysis.md）。</li></ul></div>`;
+  return h;
+}
+
 function renderContent() {
   const c = document.getElementById('content');
   switch (currentTab) {
@@ -1885,6 +2248,7 @@ function renderContent() {
     case 'zombie': c.innerHTML = renderMode('zombie'); break;
     case 'union': c.innerHTML = renderUnion(); break;
     case 'cave': c.innerHTML = renderCave(); break;
+    case 'combat': c.innerHTML = renderCombat(); break;
     default: c.innerHTML = renderTree(); break;
   }
 }
@@ -2022,6 +2386,7 @@ window.__XDDQ = {
   ancientAwaken, assistantDraw, assistantClaimTasks, assistantBreakthrough, assistantUpgradeTree,
   modeChallenge, modeSetRole, frogBless, linkageInvite, rebirth, mahjongPlay,
   unionCreate, unionDonate, unionBuildUp, unionTreasure, unionChallenge, caveExplore, caveCollect, caveUpgrade,
+  getCombatStats, runBattle, enemyCombatStats, eqSecondary, getSpiritMods, getMountMods, getActiveSpiritSkills,
   setTab: (t) => { currentTab = t; renderAll(); return document.getElementById('content').innerHTML; }
 };
 boot();

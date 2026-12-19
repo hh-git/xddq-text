@@ -54,6 +54,18 @@ const realmNames = [...new Set(realmRows.map(r => res(r.name)))];
 const slotNames = ['武器', '头部', '衣服', '鞋履', '项圈', '腰带', '护腕', '宝珠', '法器', '秘宝', '信物', '傀儡'];
 const equipTemplates = equipRows.map(r => ({ id: r.id, name: res(r.name), type: r.type, tier: Number(r.quality), icon: r.icon }));
 
+// 技能 type → 原游戏 EAttributeEnum 映射（摘自 SkillMgr.skillTypeToAttributeEnum）
+const SKILL_ATTR_MAP = {
+  1001: 'Attack_Percentage', 1002: 'HP_Percentage', 1003: 'Defense_Percentage', 1004: 'Speed_Percentage',
+  1005: 'Stun', 1006: 'CriticalHit', 1007: 'DoubleAttack', 1008: 'Dodge', 1009: 'AttackBack', 1010: 'LifeSteal',
+  1011: 'ResistStun', 1012: 'ResistCriticalHit', 1013: 'ResistDoubleAttack', 1014: 'ResistDodge', 1015: 'ResistAttackBack', 1016: 'ResistLifeSteal',
+  1017: 'FinalAddDamage', 1018: 'FinalReduceDamage', 1019: 'AddCriticalDamage', 1020: 'ReduceCriticalDamage',
+  1021: 'AddTreatEffect', 1022: 'ReduceTreatEffect', 1023: 'AddPetEffect', 1024: 'ReducePetEffect',
+  1025: 'AddAllEffect', 1026: 'ReduceAllEffect', 1027: 'AddAllResistEffect', 1028: 'ReduceAllResistEffect',
+  1029: 'AddDowDamage', 1030: 'ReduceDowDamage', 1031: 'Parry', 1032: 'ReduceParry', 1033: 'BreakingArmor', 1034: 'ReduceBreakingArmor',
+  2001: 'Attack', 2002: 'HP', 2003: 'Defense', 2004: 'Speed',
+  1035: 'DevilHurt', 1036: 'Immortal', 1037: 'Shield', 1038: 'ReduceShield', 1039: 'DowDouble', 1040: 'ReduceDowDouble'
+};
 // skills (pet active + passive lookups)
 const skillRows = loadTable('GameSkillDB');
 const skillMap = new Map(skillRows.map(s => [s.id, s]));
@@ -62,7 +74,7 @@ for (const p of petRows) {
   for (const sid of [p.activeSkill, p.gweActiveSkill]) {
     if (sid && skillMap.has(sid) && !skills[sid]) {
       const s = skillMap.get(sid);
-      skills[sid] = { id: sid, name: res(s.name) === '0' ? '灵兽技能' : res(s.name), desc: res(s.desc), params: String(s.params || '').split('|').map(Number) };
+      skills[sid] = { id: sid, name: res(s.name) === '0' ? '灵兽技能' : res(s.name), desc: res(s.desc), type: String(s.type || '').split('|')[0], params: String(s.params || '').split('|').map(Number) };
     }
   }
 }
@@ -82,11 +94,13 @@ const pets = petRows.map(p => ({
 const spiritRows = loadTable('SpiritsDB');
 const spirits = spiritRows.map(s => {
   const active = skillMap.get(s.activeSkill);
-  if (active && !skills[s.activeSkill]) skills[s.activeSkill] = { id: s.activeSkill, name: res(active.name) === '0' ? '精怪技能' : res(active.name), desc: res(active.desc), params: String(active.params || '').split('|').map(Number) };
+  if (active && !skills[s.activeSkill]) skills[s.activeSkill] = { id: s.activeSkill, name: res(active.name) === '0' ? '精怪技能' : res(active.name), desc: res(active.desc), type: String(active.type || '').split('|')[0], params: String(active.params || '').split('|').map(Number) };
   const passives = String(s.passiveSkillList || '').split('|').filter(x => x && x !== '0').map(pid => {
     const sk = skillMap.get(Number(pid)); if (!sk) return null;
     const pp = String(sk.params || '').split('|').map(Number);
-    return { id: Number(pid), name: res(sk.name), value: pp[0] || 0 };
+    const up = String(sk.upgradeParams || '').split('|').map(Number);
+    const st = String(sk.type || '').split('|')[0];
+    return { id: Number(pid), name: res(sk.name), value: pp[0] || 0, upgrade: up[0] || 0, skillType: st, attrType: SKILL_ATTR_MAP[Number(st)] || 'None' };
   }).filter(Boolean);
   return { id: s.id, name: res(s.name), desc: res(s.desc) === '0' ? '' : res(s.desc), quality: Number(s.quality) || 1, weight: Number(s.weight) || 0, activeSkill: Number(s.activeSkill) || 0, passives, compoundItemId: Number(s.compoundItemId) || 0, compoundNum: Number(s.compoundNum) || 30 };
 });
@@ -122,6 +136,7 @@ const clouds = loadTable('CloudDB').map(c => ({
 }));
 const cloudLevels = loadTable('NewCloudLevelDB').map(c => ({
   stage: Number(c.stage), level: Number(c.level), attack: Number(c.attack), hp: Number(c.hp), defence: Number(c.defence),
+  basicResist: Number(c.basicResist) || 0, towardsResist: Number(c.towardsResist) || 0,
   liftCost: parsePairs(c.liftCost), advanceCost: parsePairs(c.advanceCost), upExp: Number(c.upExp) || 10
 })).sort((a, b) => a.stage - b.stage);
 
