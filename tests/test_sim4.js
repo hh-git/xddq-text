@@ -1,0 +1,33 @@
+﻿const vm=require('vm'),fs=require('fs');
+const dir=require('path').join(__dirname,'..')+'/';
+function mkEl(id){ return { id, innerHTML:'', value:'', scrollTop:0, scrollHeight:0, addEventListener(){}, dataset:{} }; }
+const els={}; ['statusbar','tabs','content','log','savebox'].forEach(id=>els[id]=mkEl(id));
+const store={}; const localStorage={ getItem:k=>store[k]===undefined?null:store[k], setItem:(k,v)=>{store[k]=String(v)}, removeItem:k=>{delete store[k]} };
+const ctx={ console, Date, Math, JSON, Object, Array, Number, String, Set, Map, isNaN, parseInt, parseFloat, setTimeout, clearTimeout, setInterval:()=>0, clearInterval, localStorage, document:{ getElementById:id=>els[id]||mkEl(id), body:{innerHTML:''} }, alert:m=>console.log('ALERT',m), confirm:()=>true, location:{reload(){}}, addEventListener(){} };
+ctx.window=ctx; vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(dir+'data.js','utf8'),ctx);
+vm.runInContext(fs.readFileSync(dir+'game.js','utf8'),ctx);
+const X=ctx.__XDDQ,st=X.getState(),D=ctx.TEXTGAME_DATA;
+console.log('tabs',X.TABS.length,'TABS names',X.TABS.map(t=>t[0]).join(','));
+Object.assign(st.items,{100000:100000000,100003:1000000000,100004:10000000,100009:1000000,100010:1000000,100023:500,100005:1000000,100006:1000000,100025:1000,100362:1000000});
+st.realm=500;
+const power0=X.getStats().power;
+const results=[]; const step=(n,f)=>{ try{ const r=f(); results.push([n,'OK',typeof r==='undefined'?'':String(r).slice(0,60)]); }catch(e){ results.push([n,'FAIL',e.message]); console.log('FAIL',n,e.stack.split('\n').slice(0,4).join('\n')); } };
+step('ancient',()=>{ X.ancientAwaken(116001); X.ancientAwaken(116001); X.ancientAwaken(116002); return Object.keys(st.pets).length+' pets, active '+st.activePets.length; });
+step('assistant',()=>{ for(let i=0;i<8;i++) X.assistantDraw(); return Object.keys(st.assistant.owned).length; });
+step('assistantTasks',()=>X.assistantClaimTasks());
+st.cultivation=1e15; step('assistantBreakthrough',()=>X.assistantBreakthrough());
+st.items[100004]=1e9; step('assistantTree',()=>X.assistantUpgradeTree());
+step('mode-zhongkui',()=>{ X.modeSetRole('zhongkui',D.modes.zhongkui.roles[3].id); const r=X.modeChallenge('zhongkui'); return (r.win?'win':'lose')+' stage '+st.modes.zhongkui.stage+' wins '+st.modes.zhongkui.wins; });
+step('mode-xiyou',()=>{ X.modeSetRole('xiyou',D.modes.xiyou.roles[2].id); const r=X.modeChallenge('xiyou'); return (r.win?'win':'lose')+' stage '+st.modes.xiyou.stage+' wins '+st.modes.xiyou.wins; });
+step('mode-zombie',()=>{ X.modeSetRole('zombie',D.modes.zombie.roles[2].id); const r=X.modeChallenge('zombie'); return (r.win?'win':'lose')+' stage '+st.modes.zombie.stage+' wins '+st.modes.zombie.wins; });
+step('frog',()=>{ for(let i=0;i<3;i++) X.frogBless(); return st.activity.frogCount; });
+step('linkage',()=>X.linkageInvite());
+step('mahjong',()=>{ for(let i=0;i<3;i++) X.mahjongPlay(); return st.destiny.lastMahjong; });
+const preRebirth=st.realm; step('rebirth',()=>{ st.realm=150; const b=st.rebirth.count; X.rebirth(); return b+'->'+st.rebirth.count+' realm '+preRebirth+'->'+st.realm; });
+console.log('power',X.fmt(power0),'->',X.fmt(X.getStats().power));
+for(const r of results) console.log(r.join(' | '));
+let bad=0; for(const [k] of X.TABS){ try{ const html=X.setTab(k); if(!html||html.length<50){ console.log('SHORT',k,html&&html.length); bad++; } }catch(e){ console.log('RENDER FAIL',k,e.message); bad++; } }
+console.log('tabs checked',X.TABS.length,'bad',bad);
+console.log('log tail',st.log.slice(-8).map(l=>l.t));
+console.log('saveKB',Math.round(JSON.stringify(st).length/1024));

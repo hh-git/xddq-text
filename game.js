@@ -17,6 +17,25 @@ const CLOUD_BY_ID = new Map(D.clouds.map(c => [c.id, c]));
 const TOWER_BY_FLOOR = new Map(D.secretTower.map(t => [t.floor, t]));
 const MON_BY_ID = new Map(D.monsters.map(m => [m.id, m]));
 const EQUIP_TPL = new Map(D.equipTemplates.map(e => [e.type + ':' + e.tier, e]));
+const MAGIC_BY_ID = new Map(D.magics.map(x => [x.id, x]));
+const TREASURE_BY_ID = new Map(D.magicTreasures.map(x => [x.id, x]));
+const NEIDAN_BY_ID = new Map(D.neidans.map(x => [x.id, x]));
+const TALENT_BY_ID = new Map(D.talents.map(x => [x.id, x]));
+const GEM_BY_ID = new Map(D.gemstones.map(x => [x.id, x]));
+const ELIXIR_SEED_BY_ID = new Map(D.elixir.seeds.map(x => [x.id, x]));
+const ELIXIR_HERB_BY_ID = new Map(D.elixir.herbs.map(x => [x.id, x]));
+const ELIXIR_RECIPE_BY_ID = new Map(D.elixir.recipes.map(x => [x.id, x]));
+const FISH_BY_ID = new Map(D.fishes.map(x => [x.id, x]));
+const YARD_BUILDING_BY_ID = new Map(D.yard.buildings.map(x => [x.id, x]));
+const DESTINY_CARD_BY_ID = new Map(D.destiny.cards.map(x => [x.id, x]));
+const CAREER_BY_ID = new Map(D.careers.map(x => [x.id, x]));
+const PUPIL_JOB_BY_ID = new Map(D.pupilJobs.map(x => [x.id, x]));
+const PUPIL_QUALITY_BY_ID = new Map(D.pupilQualities.map(x => [x.id, x]));
+const ARTIFACT_BY_ID = new Map(D.artifacts.map(x => [x.id, x]));
+const AUCTION_TREASURE_BY_ID = new Map(D.auction.treasures.map(x => [x.id, x]));
+const ASSISTANT_CHARA_BY_ID = new Map(D.assistantCharas.map(x => [x.id, x]));
+const ANCIENT_PET_IDS = [116001, 116002, 116003, 116004];
+const ANCIENT_PET_SET = new Set(ANCIENT_PET_IDS);
 const SHOP_LIST = D.shops.filter(s => s.price.length && s.price.every(p => CURR_SET.has(p.id)) && s.reward.length);
 const TASK_LIST = D.tasks.slice().sort((a, b) => a.id - b.id);
 const QUALITY_WEIGHTS = String(D.gameConfig.PET_QUALITY_WEIGHT || '500|280|160|58|2').split('|').map(Number);
@@ -71,6 +90,32 @@ function newState() {
     spirits: {}, activeSpirits: [], spiritShards: {},
     tower: { floor: 1, maxFloor: 0, bigClaimed: {} },
     mount: { id: 10001, owned: [10001], stage: 1, progress: 0 },
+    // ===== 拓展玩法状态 =====
+    magics: { levels: {} },
+    treasures: { owned: {} },
+    neidan: { owned: {} },
+    gems: { owned: {}, equipped: {} },
+    talents: { owned: {} },
+    elixir: { level: 1, herbs: {}, plots: [], crafted: 0 },
+    fish: { owned: {}, casts: 0 },
+    yard: { buildings: {}, prosperity: 0 },
+    destiny: { cards: {}, stage: 0, lastQuest: '' },
+    auction: { owned: {}, draws: 0 },
+    career: { id: 1, bossIdx: 0, wins: 0 },
+    star: { level: 0 },
+    reiki: { level: 0 },
+    artifacts: { owned: {} },
+    pupils: { list: [] },
+    activity: { lastSign: '', signDays: 0, fundClaimed: 0, recall: false, haoDraws: 0, arenaWins: 0, lastQuest: '', frogCount: 0, linkage: false },
+    assistant: { owned: {} },
+    rebirth: { count: 0 },
+    modes: {
+      zhongkui: { stage: 0, wins: 0, role: 1 },
+      xiyou: { stage: 0, wins: 0, role: 1 },
+      zombie: { stage: 0, wins: 0, role: 1001 }
+    },
+    union: { created: false, name: '寻道妖盟', exp: 0, contrib: 0, build: {}, treasureLv: 1, treasureOpens: 0, bossIdx: 0, wins: 0, donateCount: 0, lastDonateDay: '' },
+    cave: { level: 1, plots: [], explores: 0 },
     stage: 1, maxStage: 1,
     stats: { chops: 0, battles: 0, wins: 0, petDraws: 0, spiritDraws: 0, towerCleared: 0, equipWear: 0, dismantleStones: 0, treeLvMax: 1, maxStageCleared: 0 },
     tasksClaimed: {}, shopBought: {}, log: []
@@ -101,6 +146,26 @@ function loadState() {
     merged.tower.bigClaimed = merged.tower.bigClaimed || {};
     merged.mount = Object.assign({ id: 10001, owned: [10001], stage: 1, progress: 0 }, p.mount || {});
     if (!Array.isArray(merged.mount.owned) || !merged.mount.owned.length) merged.mount.owned = [10001];
+    // 拓展玩法：按子状态深合并，兼容旧存档
+    const subState = ['magics', 'treasures', 'neidan', 'gems', 'talents', 'elixir', 'fish', 'yard', 'destiny', 'auction', 'career', 'star', 'reiki', 'artifacts', 'pupils', 'activity', 'assistant', 'rebirth', 'modes', 'union', 'cave'];
+    for (const k of subState) merged[k] = Object.assign({}, base[k] || {}, p[k] || {});
+    for (const mk of ['zhongkui', 'xiyou', 'zombie']) merged.modes[mk] = Object.assign({}, base.modes[mk], (p.modes && p.modes[mk]) || {});
+    if (!merged.assistant.owned) merged.assistant.owned = {};
+    if (typeof merged.rebirth.count !== 'number') merged.rebirth.count = 0;
+    if (!merged.union.build) merged.union.build = {};
+    if (!Array.isArray(merged.cave.plots)) merged.cave.plots = [];
+    if (!merged.magics.levels) merged.magics.levels = {};
+    if (!merged.treasures.owned) merged.treasures.owned = {};
+    if (!merged.neidan.owned) merged.neidan.owned = {};
+    if (!merged.gems.owned) merged.gems.owned = {}; if (!merged.gems.equipped) merged.gems.equipped = {};
+    if (!merged.talents.owned) merged.talents.owned = {};
+    if (!merged.elixir.herbs) merged.elixir.herbs = {}; if (!Array.isArray(merged.elixir.plots)) merged.elixir.plots = [];
+    if (!merged.fish.owned) merged.fish.owned = {};
+    if (!merged.yard.buildings) merged.yard.buildings = {};
+    if (!merged.destiny.cards) merged.destiny.cards = {};
+    if (!merged.auction.owned) merged.auction.owned = {};
+    if (!merged.artifacts.owned) merged.artifacts.owned = {};
+    if (!Array.isArray(merged.pupils.list)) merged.pupils.list = [];
     merged.tasksClaimed = p.tasksClaimed || {};
     merged.shopBought = p.shopBought || {};
     merged.log = Array.isArray(p.log) ? p.log : [];
@@ -170,11 +235,11 @@ function getStats() {
     const inst = state.pets[id]; if (!inst) continue;
     const s = petStats(inst); out.atk += s.atk; out.hp += s.hp; out.def += s.def; out.spd += s.spd;
   }
-  const sm = getSpiritMods(), mm = getMountMods();
-  out.atk *= 1 + (sm.atkPct + mm.atkPct) / 100;
-  out.hp *= 1 + (sm.hpPct + mm.hpPct) / 100;
-  out.def *= 1 + (sm.defPct + mm.defPct) / 100;
-  out.spd *= 1 + (sm.spdPct + mm.spdPct) / 100;
+  const sm = getSpiritMods(), mm = getMountMods(), xm = getExtraMods();
+  out.atk *= 1 + (sm.atkPct + mm.atkPct + xm.atkPct) / 100;
+  out.hp *= 1 + (sm.hpPct + mm.hpPct + xm.hpPct) / 100;
+  out.def *= 1 + (sm.defPct + mm.defPct + xm.defPct) / 100;
+  out.spd *= 1 + (sm.spdPct + mm.spdPct + xm.spdPct) / 100;
   out.power = out.atk * 2 + out.hp * 0.6 + out.def * 4 + out.spd * 2;
   return out;
 }
@@ -292,6 +357,7 @@ function chopOnce(opts) {
   if (chance(0.015)) { addItem(C.SUMMON, 1); gains.push('召唤令+1'); }
   if (chance(0.025)) { addItem(C.GENG, 1); gains.push('庚金+1'); }
   if (chance(0.012)) { addItem(C.WUSE, 1); gains.push('五色石+1'); }
+  if (chance(0.15)) { addItem(100362, 1); gains.push('曜玉·天乾+1'); }
   if (chance(0.55)) { autoHandleDrop(rollEquip(), silent); }
   if (!silent) addLog(`【伐木 #${state.stats.chops}】${gains.join('，')}`, 'gain');
   return gains;
@@ -320,7 +386,8 @@ function summonPet() {
   const qw = QUALITY_WEIGHTS.slice(0, 5);
   let qi = 0; { let total = qw.reduce((a, b) => a + b, 0); let r = Math.random() * total; for (let i = 0; i < qw.length; i++) { if (r < qw[i]) { qi = i; break; } r -= qw[i]; } }
   const quality = qi + 1;
-  let pool = D.pets.filter(p => p.quality === quality);
+  let pool = D.pets.filter(p => p.quality === quality && !ANCIENT_PET_SET.has(p.id));
+  if (!pool.length) pool = D.pets.filter(p => p.quality === quality);
   if (!pool.length) pool = D.pets.slice();
   const tm = pickWeighted(pool, p => p.weight || 100);
   state.stats.petDraws++;
@@ -534,6 +601,8 @@ function taskProgress(t) {
     case 'equipWear': return state.stats.equipWear;
     case 'dismantleStones': return state.stats.dismantleStones;
     case 'treeLv': return state.treeLv;
+    case 'spiritDraw': return state.stats.spiritDraws || 0;
+    case 'towerFloor': return state.stats.towerCleared || 0;
   }
   return 0;
 }
@@ -558,10 +627,499 @@ function buyShop(id) {
   addLog(`坊市购得 ${s.name}：获得 ${rewardLabel(s.reward)}`, 'gain');
 }
 
+// ================================================================
+// 拓展玩法：由新缓存子包（14 个）与静态 DB 驱动的第二批系统
+// ================================================================
+
+function getActivePetSkills() {
+  return state.activePets.map(id => state.pets[id]).filter(Boolean).map(inst => {
+    const tm = PET_BY_ID.get(inst.petId); const sk = tm ? D.skills[tm.activeSkill] : null; if (!sk) return null;
+    const sp = sk.params || [];
+    return { inst, tm, sk, cd: Math.max(1, sp[1] || 3), p0: sp[0] || 100, p2: sp[2] || 0, desc: sk.desc || '' };
+  }).filter(Boolean);
+}
+// 通用回合战斗：给镇妖塔 / 命途试炼 / 职业试炼 复用
+function fightEnemy(title, monName, boss, rr) {
+  const ps = getStats();
+  const pAtk = ps.atk, pDef = ps.def, pSpd = ps.spd, pHpMax = ps.hp;
+  let pHp = ps.hp;
+  let eHp = rr.hp * (boss ? 5.5 : 3.0), eAtk = rr.atk * (boss ? 1.85 : 1.08), eDef = rr.def * (boss ? 1.5 : 0.85), eSpd = rr.spd * (boss ? 1.12 : 1.0);
+  let eStun = 0, pAtkNext = 1, pDefNext = 1, eDefNext = 1, win = false, rounds = 0;
+  const lines = [title];
+  const pets = getActivePetSkills();
+  for (let round = 1; round <= 20; round++) {
+    rounds = round;
+    const curPAtk = pAtk * pAtkNext, curPDef = pDef * pDefNext, curEDef = eDef * eDefNext;
+    pAtkNext = 1; pDefNext = 1; eDefNext = 1;
+    const crit = Math.random() < 0.1;
+    const pAct = () => { let d = Math.round(dmgCalc(curPAtk, curEDef) * (crit ? 1.5 : 1)); eHp -= d; lines.push(`第${round}回合：你出手${crit ? '（暴击）' : ''}，造成 ${fmt(d)} 伤害（${monName} 剩余 ${fmt(Math.max(0, eHp))}）。`); };
+    const eAct = () => { if (eStun > 0) { eStun--; lines.push(`第${round}回合：${monName}被定身，无法出手。`); return; } const d = Math.round(dmgCalc(eAtk, curPDef)); pHp -= d; lines.push(`第${round}回合：${monName}反扑，造成 ${fmt(d)} 伤害（你剩余 ${fmt(Math.max(0, pHp))}）。`); };
+    if (pSpd >= eSpd) { pAct(); if (eHp <= 0) { win = true; break; } eAct(); if (pHp <= 0) break; }
+    else { eAct(); if (pHp <= 0) break; pAct(); if (eHp <= 0) { win = true; break; } }
+    for (const p of pets) {
+      if (round % p.cd !== 0) continue;
+      const amount = Math.round(pAtk * p.p0 / 100);
+      if (/治疗/.test(p.desc)) { const real = Math.min(pHpMax - pHp, amount); pHp += real; lines.push(`第${round}回合：${p.tm.name}施展「${p.sk.name}」，恢复 ${fmt(real)} 生命。`); }
+      else { eHp -= amount; lines.push(`第${round}回合：${p.tm.name}施展「${p.sk.name}」，造成 ${fmt(amount)} 伤害。`); }
+      if (/提升主角下回合/.test(p.desc) && /攻击/.test(p.desc)) pAtkNext *= (1 + p.p2 / 100);
+      if (/提升主角下回合/.test(p.desc) && /防御/.test(p.desc)) pDefNext *= (1 + p.p2 / 100);
+      if (/降低目标下回合/.test(p.desc) && /防御/.test(p.desc)) eDefNext *= Math.max(0.1, 1 - p.p2 / 100);
+      if (/击晕敌人/.test(p.desc)) eStun = Math.max(eStun, Math.round(p.p2));
+      if (eHp <= 0) { win = true; break; }
+    }
+    if (win) break;
+  }
+  if (!win && eHp <= 1e-6) win = true;
+  if (win) lines.push(`✦ 你击败了 ${monName}！耗时 ${rounds} 回合。`);
+  else lines.push(pHp <= 0 ? '✧ 战斗失败，暂退。' : '✧ 20 回合未分胜负，暂退。');
+  return { win, lines, rounds };
+}
+
+function weightedIndex(weights) {
+  const total = weights.reduce((a, b) => a + Math.max(0, b), 0);
+  let r = Math.random() * total;
+  for (let i = 0; i < weights.length; i++) { r -= Math.max(0, weights[i]); if (r < 0) return i; }
+  return weights.length - 1;
+}
+function yardLevel() {
+  let lv = 1;
+  for (const r of D.yard.levels) { if (state.yard.prosperity >= r.prosperity) lv = r.id; }
+  return lv;
+}
+
+// 所有拓展系统的属性加成汇总（全部以百分比形式叠加到基础属性）
+function getExtraMods() {
+  const m = { atkPct: 0, hpPct: 0, defPct: 0, spdPct: 0 };
+  const add = (a, h, d, s) => { m.atkPct += a || 0; m.hpPct += h || 0; m.defPct += d || 0; m.spdPct += s || 0; };
+  // 神通
+  for (const id of Object.keys(state.magics.levels || {})) {
+    const tm = MAGIC_BY_ID.get(Number(id)), lv = state.magics.levels[id]; if (!tm) continue;
+    const p = tm.quality * 1.2 + lv * 0.8; add(p, p, p * 0.6, 0);
+  }
+  // 法宝
+  for (const id of Object.keys(state.treasures.owned || {})) {
+    const tm = TREASURE_BY_ID.get(Number(id)); if (!tm) continue;
+    const n = state.treasures.owned[id]; const p = (0.8 + tm.quality * 0.5) * (1 + (n - 1) * 0.15); add(p, p, p, 0);
+  }
+  // 内丹
+  for (const id of Object.keys(state.neidan.owned || {})) {
+    const tm = NEIDAN_BY_ID.get(Number(id)), lv = state.neidan.owned[id]; if (!tm) continue;
+    const p = tm.quality * 0.8 + lv * 0.5; add(p, p, 0, 0);
+  }
+  // 道玉（已镶嵌）
+  for (const type of Object.keys(state.gems.equipped || {})) {
+    const tm = GEM_BY_ID.get(Number(state.gems.equipped[type])); if (!tm) continue;
+    const p = tm.level * (tm.type === 1 ? 2.0 : 1.2);
+    if (tm.type === 1) add(p, 0, 0, 0); else if (tm.type === 2) add(0, p, 0, 0); else if (tm.type === 3) add(0, 0, p, 0); else if (tm.type === 4) add(0, 0, 0, p); else add(p * 0.5, p * 0.5, p * 0.4, 0);
+  }
+  // 天赋
+  for (const id of Object.keys(state.talents.owned || {})) {
+    const tm = TALENT_BY_ID.get(Number(id)), lv = state.talents.owned[id]; if (!tm) continue;
+    const p = tm.quality * 0.7 + lv * 0.4; add(p, p, p, p * 0.3);
+  }
+  // 庭院
+  const yl = yardLevel(); add(yl * 1.2, yl * 1.2, yl * 1.0, 0);
+  // 命牌与命书
+  for (const id of Object.keys(state.destiny.cards || {})) {
+    const tm = DESTINY_CARD_BY_ID.get(Number(id)); if (!tm) continue;
+    const p = tm.quality * 1.0; add(p, p, 0, 0);
+  }
+  { let books = 0; for (const b of D.destiny.books) { const cards = D.destiny.cards.filter(c => c.bookId === b.id); if (cards.length && cards.every(c => state.destiny.cards[c.id])) books++; } if (books) add(books * 6, books * 6, books * 6, 0); }
+  // 珍宝阁异宝
+  for (const id of Object.keys(state.auction.owned || {})) {
+    const o = state.auction.owned[id]; const p = ((o && o.quality != null ? o.quality : 0) + 1) * 0.35; add(p, p, 0, 0);
+  }
+  // 神器
+  for (const id of Object.keys(state.artifacts.owned || {})) {
+    const n = state.artifacts.owned[id]; add(4 * n, 4 * n, 3 * n, 0);
+  }
+  // 星图 / 灵脉
+  add((state.star.level || 0) * 0.15, (state.star.level || 0) * 0.15, (state.star.level || 0) * 0.12, 0);
+  add((state.reiki.level || 0) * 1.2, (state.reiki.level || 0) * 1.2, (state.reiki.level || 0) * 1.0, 0);
+  // 垂钓鱼韵
+  const fishLv = Math.floor((state.fish.casts || 0) / 50); add(fishLv * 0.5, fishLv * 0.5, 0, fishLv * 0.2);
+  // 门徒
+  for (const p of (state.pupils.list || [])) { const pct = p.level * 0.6 + p.quality * 0.5; add(pct, pct, pct * 0.5, 0); }
+  // 职业胜场
+  add((state.career.wins || 0) * 0.5, (state.career.wins || 0) * 0.5, 0, 0);
+  // 丹道炼制
+  add((state.elixir.crafted || 0) * 0.2, (state.elixir.crafted || 0) * 0.2, 0, 0);
+  // 签到/活动
+  add((state.activity.signDays || 0) * 0.5, 0, 0, 0);
+  // 小助手
+  for (const id of Object.keys((state.assistant && state.assistant.owned) || {})) {
+    const tm = ASSISTANT_CHARA_BY_ID.get(Number(id)); const n = state.assistant.owned[id]; if (!tm) continue;
+    const p = (tm.quality || 1) * 1.2 * (1 + (n - 1) * 0.15); add(p, p, p, p * 0.2);
+  }
+  // 转世重修
+  add((state.rebirth && state.rebirth.count ? state.rebirth.count : 0) * 20, (state.rebirth && state.rebirth.count ? state.rebirth.count : 0) * 20, 0, 0);
+  // 妖盟：等级 + 建筑 + 首领胜场
+  {
+    const u = state.union;
+    if (u && u.created) {
+      let lv = 1; for (const r of D.union.levels) { if (r.experience > 0 && u.exp >= r.experience) lv = Math.max(lv, r.id + 1); } lv = Math.min(19, lv);
+      const p = (lv - 1) * 1.5 + (u.wins || 0) * 0.2;
+      add(p, p, p * 0.8, 0);
+      let bl = 0; for (const k of Object.keys(u.build || {})) bl += u.build[k] || 0;
+      add(bl * 0.4, bl * 0.4, bl * 0.4, 0);
+    }
+  }
+  // 洞府：等级 + 探索次数
+  {
+    const c = state.cave || { level: 1, explores: 0 };
+    const p = (c.level || 1) * 0.8 + (c.explores || 0) * 0.02;
+    add(p, p, p * 0.8, 0);
+  }
+  return m;
+}
+
+// ---------- 精怪（补充 UI 动作别名） ----------
+function spiritById(id) { return SPIRIT_BY_ID.get(Number(id)); }
+
+// ---------- 座驾 ----------
+
+// ---------- 镇妖塔 ----------
+function towerChallengeOnce(silent) {
+  const t = TOWER_BY_FLOOR.get(state.tower.floor);
+  if (!t) { if (!silent) addLog('镇妖塔已至塔顶。', 'sys'); return { win: false }; }
+  const mon = MON_BY_ID.get(t.monsterId) || { name: '塔中妖物' };
+  const rr = D.realms[clamp((t.level || 1) - 1, 0, D.realms.length - 1)];
+  const boss = t.floor % 50 === 0;
+  const res = fightEnemy(`【镇妖塔 · 第 ${t.floor} 层】${mon.name} 现身！`, mon.name, boss, rr);
+  lastBattle = { stageId: 0, lines: res.lines, win: res.win };
+  if (res.win) {
+    grantRewards(t.reward || []);
+    if (t.bigReward && t.bigReward.length) grantRewards(t.bigReward);
+    state.stats.towerCleared = (state.stats.towerCleared || 0) + 1;
+    state.tower.maxFloor = Math.max(state.tower.maxFloor || 0, t.floor);
+    addLog(`镇妖塔第 ${t.floor} 层通关：${rewardLabel(t.reward || []) || '无'}${t.bigReward && t.bigReward.length ? ' + ' + rewardLabel(t.bigReward) : ''}。`, 'good');
+    if (state.tower.floor < 1800) state.tower.floor++;
+  } else if (!silent) addLog(`镇妖塔第 ${t.floor} 层挑战失败。`, 'bad');
+  return res;
+}
+function towerChallenge() { return towerChallengeOnce(false); }
+function towerAuto() {
+  let w = 0;
+  for (let i = 0; i < 10; i++) { const r = towerChallengeOnce(true); if (r.win) w++; else break; }
+  addLog(`镇妖塔连战：胜 ${w} 层${w ? '' : '，未能取胜'}。`, w ? 'good' : 'bad');
+  return w;
+}
+
+// ---------- 丹道 ----------
+function elixirReady(plot) { return Date.now() - plot.plantedAt >= plot.needSec * 1000; }
+function elixirPlant() {
+  if (state.elixir.plots.length >= 3) { addLog('灵田已满（3/3）。', 'bad'); return; }
+  const maxQ = Math.min(6, 3 + Math.floor(state.elixir.level / 2));
+  const pool = D.elixir.seeds.filter(s => s.quality <= maxQ);
+  const seed = pickWeighted(pool.length ? pool : D.elixir.seeds, s => 1);
+  const cost = Math.floor(12 + seed.quality * 8);
+  if ((state.items[C.STONE] || 0) < cost) { addLog(`播种需 灵石×${cost}`, 'bad'); return; }
+  takeItem(C.STONE, cost);
+  const needSec = clamp(Math.round(Math.log2((seed.growTime || 6) + 1) * 2), 3, 20);
+  state.elixir.plots.push({ seedId: seed.id, plantedAt: Date.now(), needSec });
+  addLog(`在灵田播下「${seed.name}」灵种（约 ${needSec} 秒成熟）。`, 'gain');
+}
+function elixirForce(i) {
+  const p = state.elixir.plots[i]; if (!p) return;
+  if (!takeItem(C.WATER, 1)) { addLog('催熟需 净瓶水×1', 'bad'); return; }
+  p.plantedAt = Date.now() - p.needSec * 1000; addLog('洒下净瓶水，灵植瞬间成熟。', 'gain');
+}
+function elixirHarvest(i) {
+  const p = state.elixir.plots[i]; if (!p) return;
+  if (!elixirReady(p)) { addLog('灵植尚未成熟。', 'bad'); return; }
+  const seed = ELIXIR_SEED_BY_ID.get(p.seedId); const herbId = seed ? seed.herbId : 0; const herb = ELIXIR_HERB_BY_ID.get(herbId); const n = herb ? herb.harvest : 10;
+  if (herbId) state.elixir.herbs[herbId] = (state.elixir.herbs[herbId] || 0) + n;
+  state.elixir.plots.splice(i, 1);
+  addLog(`收获「${herb ? herb.name : '灵草'}」×${n}。`, 'good');
+}
+function elixirCraft(recipeId) {
+  const r = ELIXIR_RECIPE_BY_ID.get(Number(recipeId)); if (!r) return;
+  if (r.grade > state.elixir.level && r.grade !== 101) { addLog(`丹方「${r.name}」需丹道 ${r.grade} 重。`, 'bad'); return; }
+  for (const h of r.herb) {
+    const hb = ELIXIR_HERB_BY_ID.get(h.id);
+    if ((state.elixir.herbs[h.id] || 0) < h.count) { addLog(`炼丹需 ${hb ? hb.name : '灵草#' + h.id}×${h.count}，灵草不足。`, 'bad'); return; }
+  }
+  r.herb.forEach(h => { state.elixir.herbs[h.id] -= h.count; if (state.elixir.herbs[h.id] <= 0) delete state.elixir.herbs[h.id]; });
+  const rw = Math.max(10, Math.round(cultNeed() * 0.08 * (1 + r.quality * 0.2) + r.pills * 20));
+  state.cultivation += rw; state.elixir.crafted = (state.elixir.crafted || 0) + 1;
+  addLog(`丹炉开合，炼成「${r.name}」×${r.pills}，修为+${fmt(rw)}。`, 'good');
+}
+function elixirLevelUp() {
+  const lv = state.elixir.level; const cost = Math.floor(150 * Math.pow(lv, 1.45));
+  if (!takeItem(C.STONE, cost)) { addLog(`提升丹道需 灵石×${fmt(cost)}`, 'bad'); return; }
+  state.elixir.level++; addLog(`丹道修为精进，提升至 ${state.elixir.level} 重。`, 'good');
+}
+
+// ---------- 垂钓 ----------
+function fishCast(times) {
+  times = times || 1; let caught = 0;
+  for (let i = 0; i < times; i++) {
+    if ((state.items[C.STONE] || 0) < 10) { if (!caught) addLog('垂钓需 灵石×10', 'bad'); break; }
+    takeItem(C.STONE, 10);
+    const q = weightedIndex([45, 28, 16, 8, 3]) + 1;
+    let pool = D.fishes.filter(f => f.quality === q); if (!pool.length) pool = D.fishes;
+    const f = pickWeighted(pool, x => x.weight || 100);
+    state.fish.casts = (state.fish.casts || 0) + 1; const owned = state.fish.owned[f.id] || 0; state.fish.owned[f.id] = owned + 1;
+    (f.reward || []).forEach(r => addItem(r.id, r.count));
+    if (owned === 0) addLog(`钓起新鱼「${f.name}」（${f.quality}阶）！${rewardLabel(f.reward || [])}`, 'good');
+    else addLog(`再钓一尾「${f.name}」（${f.quality}阶，累计 ${owned + 1} 尾），${rewardLabel(f.reward || [])}`, 'drop');
+    caught++;
+  }
+  return caught;
+}
+
+// ---------- 庭院 ----------
+function yardUpgrade(id) {
+  const b = YARD_BUILDING_BY_ID.get(Number(id)); if (!b) return;
+  const cur = state.yard.buildings[b.id] || 0;
+  if (cur >= 50) { addLog(`「${b.name}」已臻极品。`, 'bad'); return; }
+  const cost = [{ id: C.STONE, count: Math.floor(60 * Math.pow(cur + 1, 1.5) * (1 + (b.quality || 0) * 0.35)) }, { id: C.PEACH, count: 10 * (cur + 1) }];
+  if (!pay(cost)) { addLog(`修建「${b.name}」需要 ${costText(cost)}`, 'bad'); return; }
+  state.yard.buildings[b.id] = cur + 1;
+  state.yard.prosperity += Math.round((100 + (b.quality || 0) * 200) * (1 + cur * 0.5));
+  addLog(`庭院「${b.name}」升至 ${cur + 1} 级，洞府气运 ${fmt(state.yard.prosperity)}。`, 'good');
+}
+
+// ---------- 命途与命牌 ----------
+function destinyDraw() {
+  if (!takeItem(C.JADE, 100)) { addLog('参悟命牌需 仙玉×100', 'bad'); return; }
+  const card = pickWeighted(D.destiny.cards, c => c.quality >= 3 ? 5 : c.quality === 2 ? 20 : 40);
+  const n = (state.destiny.cards[card.id] || 0) + 1; state.destiny.cards[card.id] = n;
+  if (n === 1) addLog(`参悟命牌「${card.name}」（${card.quality}阶·${card.desc}）！`, 'good');
+  else addLog(`再次参悟「${card.name}」，命牌之力更进一层（${n} 重）。`, 'drop');
+}
+function destinyChallenge() {
+  const list = D.destiny.challenges; if (!list.length) return { win: false };
+  const idx = Math.min(state.destiny.stage, list.length - 1); const c = list[idx];
+  const mon = MON_BY_ID.get(c.monsterId) || { name: '命途之影' };
+  const rr = D.realms[clamp(c.unlockLevel, 0, D.realms.length - 1)];
+  const res = fightEnemy(`【命途试炼 · ${c.name}】${mon.name} 现身！`, mon.name, idx % 10 === 9, rr);
+  lastBattle = { stageId: 0, lines: res.lines, win: res.win };
+  if (res.win) {
+    grantRewards(c.rewards || []); const r = D.realms[state.realm]; const cult = Math.max(10, Math.round(r.atk * 1.2 + r.hp * 0.04));
+    state.cultivation += cult;
+    if (state.destiny.stage < list.length - 1) state.destiny.stage++; else state.destiny.stage = list.length;
+    addLog(`命途试炼通关：${rewardLabel(c.rewards || []) || '无'}，修为+${fmt(cult)}。`, 'good');
+  } else addLog('命途试炼失败，提升实力后再来。', 'bad');
+  return res;
+}
+
+// ---------- 珍宝阁 ----------
+function auctionRewardFor(q) {
+  const rows = D.auction.rewards.filter(r => r.level === q + 1);
+  const pool = rows.length ? rows : D.auction.rewards; if (!pool.length) return [];
+  const row = pool[ri(0, pool.length - 1)]; const segs = row.segments || []; const seg = segs.length ? segs[ri(0, segs.length - 1)] : [];
+  return seg.map(x => ({ id: x.id, count: x.count, name: nameOf(x.id) }));
+}
+function auctionDraw(times) {
+  times = times || 1; let done = 0;
+  for (let i = 0; i < times; i++) {
+    if ((state.items[C.STONE] || 0) < 100) { if (!done) addLog('鉴宝需 灵石×100', 'bad'); break; }
+    takeItem(C.STONE, 100);
+    const q = weightedIndex([50, 28, 15, 7]); // 0..3
+    const entries = D.auction.entries.filter(e => e.quality === q);
+    const entry = entries.length ? entries[ri(0, entries.length - 1)] : { name: ['残破不堪', '略有瑕疵', '品相颇佳', '完美品相'][q] || '异宝' };
+    let pool = D.auction.treasures.filter(t => t.type === clamp(q + 1, 1, 6)); if (!pool.length) pool = D.auction.treasures;
+    if (!pool.length) break;
+    const tr = pickWeighted(pool, t => t.weight || 100);
+    const old = state.auction.owned[tr.id]; const first = !old;
+    state.auction.owned[tr.id] = { quality: q, count: ((old && old.count) || 0) + 1 };
+    const rw = auctionRewardFor(q); grantRewards(rw); state.auction.draws = (state.auction.draws || 0) + 1;
+    addLog(`鉴宝：「${entry.name}」· 异宝#${tr.id}${first ? '（新收录）' : ''} → ${rewardLabel(rw) || '无'}`, 'drop');
+    done++;
+  }
+  return done;
+}
+
+// ---------- 道玉 ----------
+function gemDraw() {
+  if (!takeItem(C.STONE, 300)) { addLog('琢玉需 灵石×300', 'bad'); return; }
+  const lv = weightedIndex([45, 26, 15, 8, 4, 2]) + 1;
+  const pool = D.gemstones.filter(g => g.level === lv);
+  const g = (pool.length ? pool : D.gemstones)[ri(0, (pool.length ? pool : D.gemstones).length - 1)];
+  state.gems.owned[g.id] = (state.gems.owned[g.id] || 0) + 1;
+  addLog(`琢得道玉「${g.name}」（${g.type}类 ${g.level}阶）！`, 'good');
+}
+function gemEquip(id) {
+  const g = GEM_BY_ID.get(Number(id)); if (!g || !state.gems.owned[g.id]) return;
+  const types = Object.keys(state.gems.equipped || {});
+  if (!state.gems.equipped[g.type] && types.length >= 4) { addLog('道玉最多镶嵌 4 类。', 'bad'); return; }
+  state.gems.equipped[g.type] = g.id; addLog(`镶嵌道玉「${g.name}」。`, 'sys');
+}
+function gemMerge(id) {
+  const g = GEM_BY_ID.get(Number(id)); if (!g) return;
+  if ((state.gems.owned[g.id] || 0) < 2) { addLog('合成需要 2 枚同阶道玉。', 'bad'); return; }
+  const next = D.gemstones.find(x => x.type === g.type && x.level === g.level + 1);
+  if (!next) { addLog('已至最高阶。', 'bad'); return; }
+  state.gems.owned[g.id] -= 2; if (state.gems.owned[g.id] <= 0) delete state.gems.owned[g.id];
+  state.gems.owned[next.id] = (state.gems.owned[next.id] || 0) + 1;
+  for (const t of Object.keys(state.gems.equipped)) if (state.gems.equipped[t] === g.id) state.gems.equipped[t] = next.id;
+  addLog(`两枚「${g.name}」合成「${next.name}」！`, 'good');
+}
+
+// ---------- 天赋 ----------
+function talentDraw() {
+  if (!takeItem(C.STONE, 200)) { addLog('参悟天赋需 灵石×200', 'bad'); return; }
+  const t = pickWeighted(D.talents, x => x.quality >= 4 ? 6 : x.quality === 3 ? 15 : x.quality === 2 ? 30 : 50);
+  const cur = state.talents.owned[t.id] || 0; const max = t.levelMax || 10;
+  if (cur >= max) { addLog(`${t.name} 已满重，化作修为。`, 'sys'); state.cultivation += Math.round(cultNeed() * 0.02); return; }
+  state.talents.owned[t.id] = cur + 1;
+  addLog(`参悟天赋「${t.name}」→ ${cur + 1} 重（${t.quality}阶）`, 'good');
+}
+
+// ---------- 神通 ----------
+function magicLearn() {
+  if (!takeItem(C.STONE, 400)) { addLog('参悟神通需 灵石×400', 'bad'); return; }
+  const unowned = D.magics.filter(m => !state.magics.levels[m.id]);
+  let m;
+  if (unowned.length) m = pickWeighted(unowned, x => x.quality >= 3 ? 10 : x.quality === 2 ? 25 : 40);
+  else { const ids = Object.keys(state.magics.levels); m = MAGIC_BY_ID.get(Number(ids[ri(0, ids.length - 1)])); }
+  if (!m) return;
+  state.magics.levels[m.id] = (state.magics.levels[m.id] || 0) + 1;
+  addLog(`参悟神通「${m.name}」（${m.quality}阶），当前 ${state.magics.levels[m.id]} 重。`, 'good');
+}
+function magicUpgrade(id) {
+  const m = MAGIC_BY_ID.get(Number(id)); const lv = state.magics.levels[id] || 0; if (!m || !lv) return;
+  if (lv >= 20) { addLog('已至当前上限（20 重）。', 'sys'); return; }
+  const cost = [{ id: C.STONE, count: Math.floor(250 * Math.pow(lv, 1.45) * (1 + m.quality * 0.25)) }];
+  if (!pay(cost)) { addLog(`提升「${m.name}」需 ${costText(cost)}`, 'bad'); return; }
+  state.magics.levels[id] = lv + 1; addLog(`神通「${m.name}」升至 ${lv + 1} 重。`, 'good');
+}
+
+// ---------- 法宝 ----------
+function treasureDraw() {
+  if (!takeItem(C.JADE, 100)) { addLog('寻宝需 仙玉×100', 'bad'); return; }
+  const t = pickWeighted(D.magicTreasures, x => x.quality >= 4 ? 6 : x.quality === 3 ? 14 : x.quality === 2 ? 30 : 50);
+  const n = (state.treasures.owned[t.id] || 0) + 1; state.treasures.owned[t.id] = n;
+  if (n === 1) addLog(`寻得法宝「${t.name}」（${t.quality}阶）！${String(t.desc || '').slice(0, 40)}`, 'good');
+  else addLog(`再得法宝「${t.name}」，炼化为 ${n} 星。`, 'drop');
+}
+
+// ---------- 灵兽内丹 ----------
+function neidanDraw() {
+  if (!takeItem(C.PET_FRUIT, 20)) { addLog('凝聚内丹需 灵兽果×20', 'bad'); return; }
+  const n = pickWeighted(D.neidans, x => x.quality >= 4 ? 6 : x.quality === 3 ? 14 : x.quality === 2 ? 30 : 50);
+  const cur = state.neidan.owned[n.id] || 0; state.neidan.owned[n.id] = cur + 1;
+  addLog(cur ? `再凝内丹「${n.name}」，提升至 ${cur + 1} 重。` : `凝成灵兽内丹「${n.name}」（${n.quality}阶）！`, 'good');
+}
+function neidanUpgrade(id) {
+  const n = NEIDAN_BY_ID.get(Number(id)); const lv = state.neidan.owned[id] || 0; if (!n || !lv) return;
+  if (lv >= 15) { addLog('内丹已圆满。', 'sys'); return; }
+  const cost = [{ id: C.STONE, count: Math.floor(200 * Math.pow(lv, 1.4) * (1 + n.quality * 0.3)) }];
+  if (!pay(cost)) { addLog(`温养内丹需 ${costText(cost)}`, 'bad'); return; }
+  state.neidan.owned[id] = lv + 1; addLog(`内丹「${n.name}」升至 ${lv + 1} 重。`, 'good');
+}
+
+// ---------- 门徒 ----------
+function pupilRecruit() {
+  if (state.pupils.list.length >= 5) { addLog('门徒已满（5/5）。', 'bad'); return; }
+  if (!takeItem(C.STONE, 600)) { addLog('招收门徒需 灵石×600', 'bad'); return; }
+  const job = D.pupilJobs[ri(0, D.pupilJobs.length - 1)];
+  const q = weightedIndex([55, 30, 12, 3]) + 1; const quality = PUPIL_QUALITY_BY_ID.get(q) || { id: q, name: q + '品' };
+  state.pupils.list.push({ uid: Date.now() + ri(0, 9999), jobId: job.id, quality: q, level: 1 });
+  addLog(`招收门徒：${job.name}（${quality.name}），天资 ${q} 等。`, 'good');
+}
+function pupilTrain(i) {
+  const p = state.pupils.list[i]; if (!p) return;
+  if (p.level >= 50) { addLog('门徒已达出师之境。', 'sys'); return; }
+  const cost = [{ id: C.STONE, count: Math.floor(150 * Math.pow(p.level, 1.35) * (1 + p.quality * 0.3)) }];
+  if (!pay(cost)) { addLog(`培养门徒需 ${costText(cost)}`, 'bad'); return; }
+  p.level++; addLog(`门徒升至 ${p.level} 级。`, 'gain');
+}
+
+// ---------- 职业 ----------
+function careerSet(id) { const c = CAREER_BY_ID.get(Number(id)); if (!c) return; state.career.id = c.id; addLog(`转修「${c.name}」。`, 'sys'); }
+function careerChallenge() {
+  const list = D.careerBosses; if (!list.length) return { win: false };
+  const idx = state.career.bossIdx % list.length; const b = list[idx];
+  const rr = D.realms[clamp(1 + idx * 2, 0, D.realms.length - 1)];
+  const res = fightEnemy(`【职业试炼 · ${b.name}】`, b.name, idx % 25 === 24, rr);
+  lastBattle = { stageId: 0, lines: res.lines, win: res.win };
+  if (res.win) {
+    grantRewards(b.reward || []); state.career.wins = (state.career.wins || 0) + 1; state.career.bossIdx = idx + 1;
+    addLog(`职业试炼胜利：${rewardLabel(b.reward || []) || '无'}。`, 'good');
+  } else addLog('职业试炼失败。', 'bad');
+  return res;
+}
+
+// ---------- 星图 / 灵脉 / 神器 ----------
+function starUp() {
+  const lv = state.star.level || 0; const row = D.starLevels[lv];
+  if (!row) { addLog('星图已全数点亮。', 'sys'); return; }
+  if (!pay(row.cost)) { addLog(`点星需 ${costText(row.cost)}`, 'bad'); return; }
+  state.star.level = lv + 1; addLog(`点亮星图第 ${lv + 1} 枚星位（${row.stage} 重 · ${row.type} 象），全属性提升。`, 'good');
+}
+function buyStarItem() {
+  if (!takeItem(C.STONE, 300)) { addLog('采曜需 灵石×300', 'bad'); return; }
+  addItem(100362, 50); addLog('采得曜玉·天乾×50。', 'gain');
+}
+function reikiUp() {
+  const lv = state.reiki.level || 0; const row = D.reikiLevels[lv];
+  if (!row) { addLog('灵脉已全部激活。', 'sys'); return; }
+  const cost = [{ id: C.STONE, count: Math.floor(600 * Math.pow(lv + 1, 1.7)) }];
+  if (!pay(cost)) { addLog(`激活灵脉需 ${costText(cost)}`, 'bad'); return; }
+  state.reiki.level = lv + 1; addLog(`激活第 ${lv + 1} 条灵脉（${row.level} 重 · 效果 ${row.effect}）。`, 'good');
+}
+function artifactDraw() {
+  if (!takeItem(C.JADE, 300)) { addLog('寻访神器需 仙玉×300', 'bad'); return; }
+  const a = D.artifacts[ri(0, D.artifacts.length - 1)];
+  const n = (state.artifacts.owned[a.id] || 0) + 1; state.artifacts.owned[a.id] = n;
+  addLog(n === 1 ? `获得神器「${a.name}」！` : `神器「${a.name}」升星至 ${n} 星。`, 'good');
+}
+
+// ---------- 活动 ----------
+function todayStr() { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+const SIGN_FUND = [[C.JADE, 200], [C.PET_FRUIT, 20], [C.PET_JADE, 10], [C.PEACH, 50], [C.WATER, 2], [C.IRON, 5], [C.JADE, 500]];
+function activitySign() {
+  if (state.activity.lastSign === todayStr()) { addLog('今日已签到。', 'sys'); return; }
+  state.activity.lastSign = todayStr(); state.activity.signDays = (state.activity.signDays || 0) + 1;
+  addItem(C.JADE, 100); addItem(C.PEACH, 20); addItem(C.PET_JADE, 5);
+  addLog(`每日签到（累计第 ${state.activity.signDays} 天）：仙玉+100，仙桃+20，御灵石+5。`, 'good');
+}
+function activityFund() {
+  const idx = state.activity.fundClaimed || 0;
+  if (idx >= 7) { addLog('签到基金已全部领取。', 'sys'); return; }
+  if (idx >= (state.activity.signDays || 0)) { addLog('签到天数不足，无法领取下一档基金。', 'bad'); return; }
+  const pair = SIGN_FUND[idx]; addItem(pair[0], pair[1]); state.activity.fundClaimed = idx + 1;
+  addLog(`领取签到基金第 ${idx + 1} 档：${nameOf(pair[0])}×${pair[1]}。`, 'gain');
+}
+function activityRecall() {
+  if (state.activity.recall) { addLog('已绑定召回关系。', 'sys'); return; }
+  state.activity.recall = true; addItem(C.JADE, 88); addItem(C.SUMMON, 1);
+  addLog('召回绑定成功：仙玉+88，召唤令+1。', 'good');
+}
+function activityHaoDraw(times) {
+  times = times || 1; let done = 0;
+  for (let i = 0; i < times; i++) {
+    if (!takeItem(C.JADE, 60)) { if (!done) addLog('豪运抽奖需 仙玉×60', 'bad'); break; }
+    state.activity.haoDraws = (state.activity.haoDraws || 0) + 1;
+    const pool = [{ id: C.PET_FRUIT, n: ri(10, 30), w: 40 }, { id: C.PET_JADE, n: ri(3, 8), w: 30 }, { id: C.STONE, n: ri(100, 400), w: 20 }, { id: C.SUMMON, n: 1, w: 8 }, { id: C.JADE, n: 200, w: 2 }];
+    const p = pickWeighted(pool, x => x.w); addItem(p.id, p.n);
+    addLog(`豪运抽奖：获得 ${nameOf(p.id)}×${fmt(p.n)}。`, 'drop'); done++;
+  }
+  return done;
+}
+function activityArena() {
+  if (!takeItem(C.STONE, 100)) { addLog('灵兽对决需 灵石×100', 'bad'); return; }
+  if (!state.activePets.length) { addLog('需至少上阵 1 只灵兽。', 'bad'); return; }
+  const ps = getStats(); const opp = ps.power * (0.7 + Math.random() * 0.5);
+  const win = ps.power >= opp;
+  lastBattle = { stageId: 0, win, lines: [`【灵兽对决】我方妖力 ${fmt(ps.power)} 对阵敌方 ${fmt(opp)}`, win ? '✦ 我方灵兽技高一筹，夺得胜利！' : '✧ 我方灵兽惜败，回府休整。'] };
+  if (win) { state.activity.arenaWins = (state.activity.arenaWins || 0) + 1; addItem(C.PET_FRUIT, 10); addItem(C.JADE, 20); addLog('灵兽对决获胜！灵兽果+10，仙玉+20。', 'good'); }
+  else addLog('灵兽对决落败，收兵回府。', 'bad');
+  return win;
+}
+
 // ---------- render ----------
 const TABS = [
-  ['tree', '仙树伐木'], ['equip', '装备'], ['pet', '灵兽'], ['adv', '冒险'],
-  ['realm', '境界渡劫'], ['shop', '坊市'], ['tasks', '任务'], ['codex', '图鉴'], ['save', '设置']
+  ['tree', '仙树伐木', '修行'], ['equip', '装备', '修行'], ['realm', '境界渡劫', '修行'], ['adv', '冒险', '修行'], ['tower', '镇妖塔', '修行'],
+  ['pet', '灵兽', '灵宠'], ['ancient', '太古灵兽', '灵宠'], ['spirit', '精怪', '灵宠'], ['mount', '座驾', '灵宠'], ['neidan', '内丹', '灵宠'],
+  ['destiny', '命途·命牌', '玩法'], ['elixir', '丹道', '玩法'], ['fishing', '垂钓', '玩法'], ['yard', '庭院', '玩法'], ['auction', '珍宝阁', '玩法'], ['gem', '道玉', '玩法'],
+  ['union', '妖盟', '玩法'], ['cave', '洞府', '玩法'],
+  ['zhongkui', '钟馗捉鬼', '玩法'], ['xiyou', '西游降妖', '玩法'], ['zombie', '轮回之地', '玩法'],
+  ['magic', '神通', '养成'], ['treasure', '法宝', '养成'], ['talent', '天赋', '养成'], ['pupil', '门徒', '养成'], ['career', '职业', '养成'], ['star', '星图·灵脉', '养成'],
+  ['assistant', '小助手', '福利'], ['activity', '活动', '福利'],
+  ['shop', '坊市', '其他'], ['tasks', '任务', '其他'], ['codex', '图鉴', '其他'], ['save', '设置', '其他']
 ];
 
 function renderStatus() {
@@ -586,8 +1144,14 @@ function renderStatus() {
 
 function renderTabs() {
   const nav = document.getElementById('tabs');
-  nav.innerHTML = TABS.map(([k, label]) => `<button data-tab="${k}" class="${currentTab === k ? 'active' : ''}">${label}</button>`).join('') +
-    `<div class="hint">自动伐木：<b>${state.autoChop ? '进行中' : '已停'}</b><br>存档自动保存</div>`;
+  let lastGroup = '';
+  let out = '';
+  for (const [k, label, group] of TABS) {
+    if (group !== lastGroup) { out += `<div class="navgroup">${group}</div>`; lastGroup = group; }
+    out += `<button data-tab="${k}" class="${currentTab === k ? 'active' : ''}">${label}</button>`;
+  }
+  out += `<div class="hint">自动伐木：<b>${state.autoChop ? '进行中' : '已停'}</b><br>存档自动保存</div>`;
+  nav.innerHTML = out;
 }
 
 function renderLog() {
@@ -790,6 +1354,499 @@ function renderSave() {
   return h;
 }
 
+// ===== 第四批：太古灵兽 / 小助手 / 三界试炼 / 转世 / 福蛙 / 联动 / 命牌雀戏 =====
+function ancientAwaken(petId) {
+  petId = Number(petId);
+  const tm = PET_BY_ID.get(petId); if (!tm || !ANCIENT_PET_SET.has(petId)) return;
+  const cost = [{ id: C.JADE, count: 300 }, { id: C.PET_JADE, count: 60 }];
+  if (!canPay(cost)) { addLog(`太古转生「${tm.name}」需 ${costText(cost)}`, 'bad'); return; }
+  pay(cost);
+  const old = state.pets[petId];
+  if (old) { old.star = Math.min(tm.starLimit || 40, (old.star || 0) + 1); addLog(`太古灵兽「${tm.name}」再次觉醒，升至 ${old.star} 星！`, 'good'); }
+  else {
+    state.pets[petId] = { petId, level: 1, star: 0 };
+    addLog(`太古转生成功！获得太古灵兽「${tm.name}」（5阶）！`, 'good');
+    if (state.activePets.length < 3) { state.activePets.push(petId); addLog(`${tm.name} 自动上阵。`, 'sys'); }
+  }
+}
+
+function assistantDraw() {
+  if (!takeItem(C.JADE, 88)) { addLog('招募小助手需 仙玉×88', 'bad'); return; }
+  const list = D.assistantCharas; if (!list || !list.length) return;
+  const a = pickWeighted(list, x => x.quality >= 5 ? 10 : x.quality === 4 ? 25 : 40);
+  const n = (state.assistant.owned[a.id] || 0) + 1; state.assistant.owned[a.id] = n;
+  if (n === 1) addLog(`小助手「${a.name}」（${a.quality}阶）加入洞府！`, 'good');
+  else addLog(`小助手「${a.name}」进阶，当前 ${n} 阶。`, 'drop');
+}
+function assistantClaimTasks() {
+  let n = 0;
+  for (const t of TASK_LIST) { if (!state.tasksClaimed[t.id] && taskProgress(t) >= t.target) { state.tasksClaimed[t.id] = 1; grantRewards(t.rewards); n++; } }
+  addLog(n ? `小助手替你领取了 ${n} 项任务奖励。` : '暂无可领取的任务。', n ? 'good' : 'sys');
+  return n;
+}
+function assistantBreakthrough() {
+  let n = 0;
+  while (state.realm < D.realms.length - 1 && state.cultivation >= cultNeed()) { state.cultivation -= cultNeed(); state.realm++; n++; }
+  addLog(n ? `小助手助你连续渡劫 ${n} 重，当前境界【${D.realms[state.realm].name}】。` : '修为不足，无法渡劫。', n ? 'good' : 'sys');
+  return n;
+}
+function assistantUpgradeTree() {
+  let n = 0;
+  while (state.treeLv < 160 && (state.items[C.PEACH] || 0) >= treeCost()) { takeItem(C.PEACH, treeCost()); state.treeLv++; n++; }
+  if (state.treeLv > state.stats.treeLvMax) state.stats.treeLvMax = state.treeLv;
+  addLog(n ? `小助手将仙树连升 ${n} 级，当前 ${state.treeLv} 级。` : '仙桃不足，无法升级仙树。', n ? 'good' : 'sys');
+  return n;
+}
+
+function modeLabel(mode) { return mode === 'zhongkui' ? '钟馗捉鬼' : mode === 'xiyou' ? '西游降妖' : '轮回之地'; }
+function modeStageInfo(mode) {
+  const ms = state.modes[mode]; const dm = D.modes[mode];
+  if (mode === 'zhongkui') {
+    const list = dm.monsters; if (!list.length) return null;
+    const i = ms.stage % list.length; const m = list[i];
+    return { i, total: list.length, entry: m, name: '鬼物#' + m.id + ' · ' + m.type + '型' };
+  }
+  if (mode === 'xiyou') {
+    const list = dm.stages; if (!list.length) return null;
+    const i = ms.stage % list.length; const s = list[i];
+    return { i, total: list.length, entry: s, name: `第 ${s.chapter} 章 · ${s.stage}-${s.wave} 波`, rewards: s.reward };
+  }
+  const list = dm.stages; if (!list.length) return null;
+  const i = ms.stage % list.length; const s = list[i];
+  return { i, total: list.length, entry: s, name: s.name, rewards: [] };
+}
+function modeSetRole(mode, roleId) {
+  if (!D.modes[mode]) return;
+  const r = D.modes[mode].roles.find(x => x.id === Number(roleId)); if (!r) return;
+  state.modes[mode].role = r.id; addLog(`${modeLabel(mode)}：更换为「${r.name}」。`, 'sys');
+}
+function modeChallenge(mode) {
+  const ms = state.modes[mode]; const info = modeStageInfo(mode); if (!info || !info.entry) return { win: false };
+  const base = D.realms[state.realm];
+  const tier = 1 + (info.i % 100) * 0.02 + Math.min(2, Math.floor(ms.stage / Math.max(1, info.total)) * 0.5);
+  const boss = (info.i + 1) % 10 === 0;
+  const rr = { atk: base.atk * (boss ? 1.6 : 1.0) * tier, hp: base.hp * (boss ? 4 : 2.6) * tier, def: base.def * tier, spd: base.spd * (boss ? 1.05 : 0.98) };
+  const res = fightEnemy(`【${modeLabel(mode)} · 第 ${ms.stage + 1} 试炼】${info.name}`, info.name, boss, rr);
+  lastBattle = { stageId: 0, lines: res.lines, win: res.win };
+  if (res.win) {
+    const tierN = Math.min(100, 1 + Math.floor(info.i / 10)); const bossBonus = boss ? 15 : 0;
+    addItem(C.JADE, 5 + tierN + bossBonus); addItem(C.STONE, 100 * tierN); addItem(C.PET_FRUIT, 3 + tierN);
+    if (info.rewards && info.rewards.length) grantRewards(info.rewards);
+    if (mode === 'zombie') { const zs = Number(info.entry.money) || 0; if (zs > 0) addItem(C.JADE, Math.min(500, zs)); }
+    const cult = Math.max(10, Math.round(base.atk * 1.2 + base.hp * 0.04)); state.cultivation += cult;
+    ms.stage++; ms.wins = (ms.wins || 0) + 1;
+    addLog(`${modeLabel(mode)}第 ${ms.stage} 试炼通关：仙玉+${5 + tierN + bossBonus}，灵石+${100 * tierN}，灵兽果+${3 + tierN}${info.rewards && info.rewards.length ? '，' + rewardLabel(info.rewards) : ''}，修为+${fmt(cult)}。`, 'good');
+  } else addLog(`${modeLabel(mode)}试炼失败，提升实力或更换角色后再来。`, 'bad');
+  return res;
+}
+function rebirth() {
+  if (state.realm < 100) { addLog(`转世重修需境界达到第 101 重（当前第 ${state.realm + 1} 重）。`, 'bad'); return; }
+  state.rebirth.count = (state.rebirth.count || 0) + 1;
+  state.realm = 0; state.cultivation = 0; state.treeLv = 1; state.stage = 1; state.maxStage = 1; state.stats.maxStageCleared = 0;
+  addLog(`☯ 转世重修完成（第 ${state.rebirth.count} 世）！境界与仙树重归起点，永久获得全属性 +20% 的轮回之力。`, 'good');
+}
+function frogBless() {
+  if (!takeItem(C.JADE, 88)) { addLog('福蛙赐福需 供奉仙玉×88', 'bad'); return; }
+  state.activity.frogCount = (state.activity.frogCount || 0) + 1;
+  const pool = [{ id: C.PET_JADE, n: ri(5, 15), w: 30 }, { id: C.PET_FRUIT, n: ri(20, 60), w: 25 }, { id: C.WATER, n: ri(1, 3), w: 20 }, { id: C.STONE, n: ri(300, 900), w: 15 }, { id: C.SUMMON, n: 1, w: 8 }, { id: C.JADE, n: ri(88, 288), w: 2 }];
+  const p = pickWeighted(pool, x => x.w); addItem(p.id, p.n);
+  addLog(`福蛙赐福（第 ${state.activity.frogCount} 次）：呱仙赐下 ${nameOf(p.id)}×${fmt(p.n)}。`, 'drop');
+}
+function linkageInvite() {
+  if (state.activity.linkage) { addLog('联动邀请奖励已领取。', 'sys'); return; }
+  state.activity.linkage = true; addItem(C.JADE, 188); addItem(C.PEACH, 100); addItem(C.SUMMON, 2);
+  addLog('接受联动仙友邀请：仙玉+188，仙桃+100，召唤令+2。', 'good');
+}
+function mahjongPlay() {
+  if (!takeItem(C.STONE, 50)) { addLog('命牌雀戏需 灵石×50', 'bad'); return; }
+  const cards = []; for (let i = 0; i < 3; i++) cards.push(D.destiny.cards[ri(0, D.destiny.cards.length - 1)]);
+  const byBook = {}; cards.forEach(c => { byBook[c.bookId] = (byBook[c.bookId] || 0) + 1; });
+  const maxCount = Math.max(...Object.values(byBook));
+  let rewardTxt = ''; state.destiny.mahjong = (state.destiny.mahjong || 0) + 1;
+  if (maxCount === 3) { addItem(C.JADE, 200); rewardTxt = '三家同卷·大满贯：仙玉+200！'; }
+  else if (maxCount === 2) { addItem(C.JADE, 60); addItem(C.STONE, 80); rewardTxt = '二牌同卷·小成：仙玉+60，灵石+80。'; }
+  else { addItem(C.STONE, 30); rewardTxt = '三牌各异·安慰：灵石+30。'; }
+  const names = cards.map(c => `「${c.name}」`).join('、');
+  state.destiny.lastMahjong = `${names} → ${rewardTxt}`;
+  addLog(`命牌雀戏：${names} → ${rewardTxt}`, 'drop');
+}
+
+// ===== 第五批：妖盟 / 洞府福地 =====
+function unionLevel() {
+  let lv = 1;
+  for (const r of D.union.levels) { if (r.experience > 0 && state.union.exp >= r.experience) lv = Math.max(lv, r.id + 1); }
+  return Math.min(19, lv);
+}
+function unionBuildingGroups() {
+  const groups = {};
+  for (const b of D.union.buildings) {
+    if (!groups[b.buildId]) groups[b.buildId] = { buildId: b.buildId, name: b.name, desc: b.desc, rows: [] };
+    groups[b.buildId].rows.push(b);
+  }
+  return Object.keys(groups).map(k => { groups[k].rows.sort((a, b) => a.level - b.level); return groups[k]; }).sort((a, b) => a.buildId - b.buildId);
+}
+function unionCreate() {
+  if (state.union.created) { addLog('已创建妖盟。', 'sys'); return; }
+  if (!takeItem(C.JADE, 300)) { addLog('创建妖盟需 仙玉×300', 'bad'); return; }
+  state.union.created = true; state.union.exp = 800; state.union.contrib = 50;
+  addLog('创立「寻道妖盟」，广招道友，共谋长生！', 'good');
+}
+function unionDonate() {
+  if (!state.union.created) { addLog('请先创建妖盟。', 'bad'); return; }
+  const day = todayStr();
+  if (state.union.lastDonateDay !== day) { state.union.lastDonateDay = day; state.union.donateCount = 0; }
+  if (state.union.donateCount >= 10) { addLog('今日捐献已达上限（10/10）。', 'bad'); return; }
+  if (!takeItem(C.STONE, 1000)) { addLog('捐献需 灵石×1000', 'bad'); return; }
+  state.union.donateCount++; state.union.exp += 800; state.union.contrib += 100;
+  state.cultivation += Math.round(cultNeed() * 0.02);
+  addLog(`妖盟捐献：盟经验+800，贡献+100（今日 ${state.union.donateCount}/10），妖盟等级 ${unionLevel()}。`, 'good');
+}
+function unionBuildUp(buildId) {
+  buildId = Number(buildId);
+  if (!state.union.created) { addLog('请先创建妖盟。', 'bad'); return; }
+  const cur = state.union.build[buildId] || 0;
+  const group = unionBuildingGroups().find(g => g.buildId === buildId); if (!group) return;
+  const next = group.rows.find(b => b.level === cur + 1);
+  if (!next) { addLog(`「${group.name}」已达当前上限。`, 'sys'); return; }
+  if (state.union.exp < next.upNeed) { addLog(`升级「${next.name}」需 妖盟经验 ${fmt(next.upNeed)}。`, 'bad'); return; }
+  const ccost = 100 * next.level;
+  if (state.union.contrib < ccost) { addLog(`升级「${next.name}」需 妖盟贡献 ${ccost}。`, 'bad'); return; }
+  state.union.exp -= next.upNeed; state.union.contrib -= ccost; state.union.build[buildId] = next.level;
+  addLog(`妖盟建筑「${next.name}」升至 ${next.level} 级，全盟成员属性提升。`, 'good');
+}
+function unionTreasure() {
+  if (!state.union.created) { addLog('请先创建妖盟。', 'bad'); return; }
+  if (state.union.contrib < 50) { addLog('开启妖盟宝库需 贡献×50。', 'bad'); return; }
+  state.union.contrib -= 50;
+  const rows = D.union.treasures; const row = rows[Math.min(rows.length - 1, Math.max(0, (state.union.treasureLv || 1) - 1))];
+  const tokens = row.tokens && row.tokens.length ? row.tokens : [{ id: C.STONE, count: 100 }];
+  const t = tokens[ri(0, tokens.length - 1)]; addItem(t.id, t.count);
+  state.union.treasureOpens = (state.union.treasureOpens || 0) + 1;
+  if (state.union.treasureOpens % 3 === 0 && state.union.treasureLv < rows.length) state.union.treasureLv++;
+  addLog(`妖盟宝库（${state.union.treasureLv} 级）：获得 ${nameOf(t.id)}×${fmt(t.count)}。`, 'drop');
+}
+function unionChallenge() {
+  if (!state.union.created) { addLog('请先创建妖盟。', 'bad'); return { win: false }; }
+  const list = D.union.bosses; if (!list.length) return { win: false };
+  const idx = (state.union.bossIdx || 0) % list.length; const b = list[idx];
+  const base = D.realms[state.realm];
+  const factor = 1 + b.level * 0.03 + Math.floor(idx / list.length) * 0.5;
+  const rr = { atk: base.atk * 1.05 * factor, hp: base.hp * 2.8 * factor, def: base.def * factor, spd: base.spd };
+  const res = fightEnemy(`【妖盟首领 · ${b.name}】`, b.name, idx % 6 === 5, rr);
+  lastBattle = { stageId: 0, lines: res.lines, win: res.win };
+  if (res.win) {
+    state.union.wins = (state.union.wins || 0) + 1; state.union.bossIdx = idx + 1;
+    state.union.contrib += 80; state.union.exp += 500;
+    addItem(C.JADE, 10 + b.level * 2); addItem(C.STONE, 200 + b.level * 50);
+    addLog(`妖盟首领「${b.name}」伏诛：贡献+80，盟经验+500，仙玉+${10 + b.level * 2}，灵石+${200 + b.level * 50}。`, 'good');
+  } else addLog(`妖盟首领「${b.name}」凶威滔天，暂退。`, 'bad');
+  return res;
+}
+
+// 洞府
+function caveExplore() {
+  if (state.cave.plots.length >= 3) { addLog('洞府福地已满（3/3）。', 'bad'); return; }
+  if (!takeItem(C.STONE, 50)) { addLog('探索福地需 灵石×50', 'bad'); return; }
+  const row = pickWeighted(D.homeland.rewards, x => x.weight || 10);
+  const sec = clamp(Math.round((row.timeParam || 1500) / 500), 3, 30);
+  state.cave.plots.push({ id: row.id, level: row.level, reward: row.reward, readyAt: Date.now() + sec * 1000, sec });
+  state.cave.explores = (state.cave.explores || 0) + 1;
+  addLog(`洞府探索：发现 ${row.level} 级福地（${sec} 秒后可收取）。`, 'gain');
+}
+function caveCollect(i) {
+  const p = state.cave.plots[i]; if (!p) return;
+  if (Date.now() < p.readyAt) { addLog('福地尚未成熟。', 'bad'); return; }
+  const mult = 1 + ((state.cave.level || 1) - 1) * 0.25;
+  p.reward.forEach(r => addItem(r.id, Math.max(1, Math.round(r.count * mult))));
+  state.cave.plots.splice(i, 1);
+  addLog(`福地丰收：${p.reward.map(r => nameOf(r.id) + '×' + fmt(Math.max(1, Math.round(r.count * mult)))).join('、')}。`, 'good');
+}
+function caveUpgrade() {
+  const cost = [{ id: C.STONE, count: 500 * state.cave.level }, { id: C.JADE, count: 100 * state.cave.level }];
+  if (!pay(cost)) { addLog(`扩建洞府需 ${costText(cost)}`, 'bad'); return; }
+  state.cave.level++; addLog(`洞府扩建至 ${state.cave.level} 级，福地收益倍率提升。`, 'good');
+}
+
+// ---------- 拓展玩法渲染 ----------
+function renderSpirit() {
+  const owned = Object.values(state.spirits || {});
+  let h = `<h2>精怪</h2><div class="desc">消耗召唤令吸引精怪；重复精怪化为碎片可升星。最多上阵 3 只，被动提升属性与战斗特效。</div>`;
+  h += `<div class="row" style="margin:8px 0"><button class="btn primary" data-act="summonSpirit">召唤精怪（召唤令×1，持有 ${fmt(state.items[C.SUMMON] || 0)}）</button><span class="small">已收集 ${owned.length}/${D.spirits.length} · 上阵 ${state.activeSpirits.length}/3</span></div><h3>上阵精怪</h3><div class="grid2">`;
+  if (!state.activeSpirits.length) h += `<div class="small">尚无上阵精怪。</div>`;
+  for (const id of state.activeSpirits) {
+    const inst = state.spirits[id]; const tm = SPIRIT_BY_ID.get(id); if (!inst || !tm) continue;
+    const ps = spPassive(tm, inst); const sk = D.skills[tm.activeSkill];
+    h += `<div class="card hl"><div class="title"><span>${esc(tm.name)} <span class="tag t${Math.min(5, tm.quality)}">${tm.quality}阶</span><span class="tag">${inst.star || 0}星</span></span></div><div class="small">${esc(tm.desc || '')}</div><div class="small" style="color:#7a3b1d">被动·${esc(ps.name)} +${ps.value}% · 主动·${esc(sk ? sk.name : '—')}：${esc(skillText(sk))}</div><div style="margin-top:4px"><button class="btn" data-act="starSpirit" data-id="${id}">升星（碎片 ${state.spiritShards[id] || 0}/${tm.compoundNum}）</button><button class="btn" data-act="toggleSpirit" data-id="${id}">下阵</button></div></div>`;
+  }
+  h += `</div><h3>精怪图鉴（${owned.length}/${D.spirits.length}）</h3><div class="grid3">`;
+  for (const tm of D.spirits) {
+    const inst = state.spirits[tm.id]; const ps = inst ? spPassive(tm, inst) : (tm.passives[0] || { name: '攻击', value: 0 });
+    h += `<div class="card" style="${inst ? '' : 'opacity:.55'}"><div class="title"><span>${esc(tm.name)} <span class="tag t${Math.min(5, tm.quality)}">${tm.quality}阶</span></span><span class="small">${inst ? ('★' + (inst.star || 0)) : '未获得'}</span></div><div class="small">${esc(tm.desc || '')}</div><div class="small">被动·${esc(ps.name)} +${ps.value}%</div>${inst ? `<div style="margin-top:4px"><button class="btn" data-act="toggleSpirit" data-id="${tm.id}">${state.activeSpirits.includes(tm.id) ? '下阵' : '上阵'}</button><button class="btn" data-act="starSpirit" data-id="${tm.id}">升星（${state.spiritShards[tm.id] || 0}/${tm.compoundNum}）</button></div>` : ''}</div>`;
+  }
+  return h + `</div>`;
+}
+
+function renderMount() {
+  const info = mountStageInfo(), need = mountNeed(); const cur = CLOUD_BY_ID.get(state.mount.id);
+  let h = `<h2>座驾</h2><div class="desc">以庚金修炼座驾、五色石进阶。座驾阶数加成攻击/生命/防御/身法，可解锁 69 款皮肤（CloudDB / NewCloudLevelDB）。</div>`;
+  h += `<div class="grid2" style="margin-top:10px"><div class="card hl"><div class="title"><span>当前座驾：${esc(cur ? cur.name : '筋斗云')}</span><span>${state.mount.stage} 阶</span></div><div class="small">修炼进度 ${fmt(state.mount.progress)} / ${fmt(need)} · 每阶攻+5% 血+5% 防+4% 身法+1%</div><div class="small">修炼消耗：${costText(info.liftCost)} · 进阶消耗：${costText(info.advanceCost)}</div><div style="margin-top:6px"><button class="btn primary" data-act="mountTrain">修炼座驾</button><button class="btn" data-act="mountAdvance">进阶</button></div></div><div class="card"><div class="title"><span>材料</span></div><div class="small">庚金 ${fmt(state.items[C.GENG] || 0)} · 五色石 ${fmt(state.items[C.WUSE] || 0)}</div><div class="small">伐木与任务可获庚金、五色石。</div></div></div>`;
+  h += `<h3>座驾皮肤（${state.mount.owned.length}/${D.clouds.length}）</h3><div class="grid3">`;
+  for (const c of D.clouds) {
+    const own = state.mount.owned.includes(c.id); const curSel = state.mount.id === c.id;
+    h += `<div class="card" style="${own ? '' : 'opacity:.62'}"><div class="title"><span>${esc(c.name)}</span><span class="small">${curSel ? '使用中' : own ? '已拥有' : '未解锁'}</span></div><div class="small">${esc(c.desc || '')}</div><div class="small mono">${c.cost.length ? ('解锁：' + costText(c.cost)) : '初始座驾'}</div><div style="margin-top:4px"><button class="btn ${own && !curSel ? 'primary' : ''}" data-act="toggleMountSkin" data-id="${c.id}">${own ? '设为座驾' : '解锁并设为座驾'}</button></div></div>`;
+  }
+  return h + `</div>`;
+}
+
+function renderTower() {
+  const t = TOWER_BY_FLOOR.get(state.tower.floor); const mon = t ? MON_BY_ID.get(t.monsterId) : null;
+  let h = `<h2>镇妖塔</h2><div class="desc">1800 层镇妖塔（SecretTowerDB），每层有镇守妖物与挑战奖励，每 50 层为妖王层。</div>`;
+  h += `<div class="grid2" style="margin-top:10px"><div class="card hl"><div class="title"><span>第 ${state.tower.floor} 层</span><span class="small">已通关最高：${state.tower.maxFloor || 0}</span></div><div>镇守：<b>${esc(mon ? mon.name : '—')}</b>（妖阶 ${t ? t.level : '-'}）</div><div class="small">奖励：${t ? esc(rewardLabel(t.reward || [])) : '—'}</div><div style="margin-top:6px"><button class="btn primary" data-act="towerChallenge">挑战本层</button><button class="btn" data-act="towerAuto">连战 10 层</button></div></div><div class="card"><div class="title"><span>战绩</span></div><div class="small">累计通关 ${fmt(state.stats.towerCleared || 0)} 层</div></div></div>`;
+  if (lastBattle) h += `<h3>最近一战</h3><div class="battlebox">${esc(lastBattle.lines.join('\n'))}</div>`;
+  return h;
+}
+
+function renderElixir() {
+  let h = `<h2>丹道 · 药园</h2><div class="desc">灵种入田，成熟后收获灵草，按丹方炼制灵丹增长修为（ElixirSeedDB / ElixirHerbDB / ElixirRecipeDB）。</div>`;
+  h += `<div class="row" style="margin:8px 0"><button class="btn primary" data-act="elixirPlant">播种灵种（灵石，最高 ${Math.min(6, 3 + Math.floor(state.elixir.level / 2))} 阶）</button><span class="small">灵田 ${state.elixir.plots.length}/3 · 丹道 ${state.elixir.level} 重</span></div><div class="grid3">`;
+  for (let i = 0; i < 3; i++) {
+    const p = state.elixir.plots[i];
+    if (!p) { h += `<div class="card"><div class="title"><span>灵田 ${i + 1}</span><span class="tag">空</span></div><div class="small">尚未播种</div></div>`; continue; }
+    const seed = ELIXIR_SEED_BY_ID.get(p.seedId); const herb = seed ? ELIXIR_HERB_BY_ID.get(seed.herbId) : null; const ready = elixirReady(p); const left = Math.max(0, Math.ceil(p.needSec - (Date.now() - p.plantedAt) / 1000));
+    h += `<div class="card ${ready ? 'hl' : ''}"><div class="title"><span>${esc(seed ? seed.name : '灵种')}</span><span class="small">${ready ? '已成熟' : ('余 ' + left + ' 秒')}</span></div><div class="small">收获：${esc(herb ? herb.name : '灵草')}×${herb ? herb.harvest : 10}</div><div style="margin-top:4px"><button class="btn ${ready ? 'primary' : ''}" data-act="elixirHarvest" data-idx="${i}">${ready ? '收获' : '培育中'}</button><button class="btn" data-act="elixirForce" data-idx="${i}">催熟（净瓶水×1）</button></div></div>`;
+  }
+  h += `</div><h3>灵草仓（${Object.keys(state.elixir.herbs || {}).length} 种）</h3><div class="small">`;
+  const herbTxt = Object.entries(state.elixir.herbs || {}).map(([id, n]) => { const hb = ELIXIR_HERB_BY_ID.get(Number(id)); return esc(hb ? hb.name : ('灵草#' + id)) + '×' + fmt(n); }).join('、');
+  h += (herbTxt || '灵草仓空空。') + `</div><h3>丹方（丹道 ${state.elixir.level} 重）</h3><div class="grid2">`;
+  const recipes = D.elixir.recipes.filter(r => r.grade <= state.elixir.level || r.grade === 101).slice().sort((a, b) => a.grade - b.grade || a.quality - b.quality).slice(0, 60);
+  for (const r of recipes) {
+    const can = r.herb.every(x => (state.elixir.herbs[x.id] || 0) >= x.count);
+    h += `<div class="card"><div class="title"><span>${esc(r.name)} <span class="tag">${r.grade >= 101 ? '特' : r.grade + '重'}</span><span class="tag t${Math.min(5, Math.max(1, r.quality - 1))}">${r.quality}阶</span></span><span class="small">产 ${r.pills} 丹</span></div><div class="small">耗：${r.herb.map(x => { const hb = ELIXIR_HERB_BY_ID.get(x.id); return esc(hb ? hb.name : ('灵草' + x.id)) + '×' + x.count; }).join(' + ') || '无'}</div><div style="margin-top:4px"><button class="btn ${can ? 'primary' : ''}" data-act="elixirCraft" data-id="${r.id}">炼制</button></div></div>`;
+  }
+  h += `</div><div class="row" style="margin-top:10px"><button class="btn" data-act="elixirLevelUp">提升丹道（灵石×${fmt(Math.floor(150 * Math.pow(state.elixir.level, 1.45)))}）</button><span class="small">已炼制 ${fmt(state.elixir.crafted || 0)} 炉</span></div>`;
+  return h;
+}
+
+function renderFishing() {
+  const owned = Object.keys(state.fish.owned).length;
+  let h = `<h2>垂钓</h2><div class="desc">抛竿 10 灵石/次，可钓起 50 种灵鱼（FishDB），每条鱼首次收录获得奖励，累计垂钓次数带来鱼韵属性加成。</div>`;
+  h += `<div class="row" style="margin:8px 0"><button class="btn primary" data-act="fishCast">抛竿垂钓（灵石×10）</button><button class="btn" data-act="fishCast10">连钓 10 次</button><span class="small">已垂钓 ${fmt(state.fish.casts || 0)} 次 · 鱼图鉴 ${owned}/${D.fishes.length}</span></div><div class="grid3">`;
+  for (const f of D.fishes) {
+    const n = state.fish.owned[f.id] || 0;
+    h += `<div class="card" style="${n ? '' : 'opacity:.55'}"><div class="title"><span>${esc(f.name)} <span class="tag t${Math.min(5, f.quality)}">${f.quality}阶</span></span><span class="small">${n ? ('×' + n) : '未钓获'}</span></div><div class="small">${esc(f.desc || '')}</div><div class="small">奖励：${esc(rewardLabel(f.reward || []))}</div></div>`;
+  }
+  return h + `</div>`;
+}
+
+function renderYard() {
+  const lv = yardLevel();
+  let h = `<h2>庭院</h2><div class="desc">营造府邸建筑提升洞府气运，庭院等级按 YardLevelDB 阈值提升，为修士提供全属性加成。</div>`;
+  const next = D.yard.levels.find(r => r.id > lv);
+  h += `<div class="grid2" style="margin-top:10px"><div class="card hl"><div class="title"><span>庭院等级</span><span>${lv} 级</span></div><div class="small">洞府气运 ${fmt(state.yard.prosperity)}${next ? (' / 下一级 ' + fmt(next.prosperity)) : ''}</div><div class="bar"><i style="width:${next ? pct(state.yard.prosperity, next.prosperity) : 100}%"></i></div><div class="small">当前加成：攻/血 +${(lv * 1.2).toFixed(1)}% 防 +${(lv * 1.0).toFixed(1)}%</div></div><div class="card"><div class="title"><span>建筑总数</span></div><div class="small">已建 ${Object.entries(state.yard.buildings).filter(([, v]) => v > 0).length} 种，共 ${fmt(Object.values(state.yard.buildings).reduce((a, b) => a + b, 0))} 级</div></div></div>`;
+  h += `<h3>可营造建筑（前 60 项，共 ${D.yard.buildings.length} 项）</h3><div class="grid3">`;
+  for (const b of D.yard.buildings.slice(0, 60)) {
+    const cur = state.yard.buildings[b.id] || 0; const cost = { stone: Math.floor(60 * Math.pow(cur + 1, 1.5) * (1 + (b.quality || 0) * 0.35)), peach: 10 * (cur + 1) };
+    h += `<div class="card"><div class="title"><span>${esc(b.name)} <span class="tag">${b.type}类</span>${b.quality ? `<span class="tag t${Math.min(5, b.quality)}">${b.quality}质</span>` : ''}</span><span class="small">${cur} 级</span></div><div class="small">升级：灵石×${fmt(cost.stone)} + 仙桃×${fmt(cost.peach)}</div><div style="margin-top:4px"><button class="btn ${cur === 0 ? 'primary' : ''}" data-act="yardUpgrade" data-id="${b.id}">${cur === 0 ? '营造' : '升级'}</button></div></div>`;
+  }
+  return h + `</div>`;
+}
+
+function renderDestiny() {
+  const cards = Object.keys(state.destiny.cards || {}).length;
+  const list = D.destiny.challenges; const idx = Math.min(state.destiny.stage, Math.max(0, list.length - 1)); const c = list[idx];
+  const mon = c ? MON_BY_ID.get(c.monsterId) : null;
+  let h = `<h2>命途 · 命牌</h2><div class="desc">参悟命牌（50 张，13 卷命书），集齐命书获得额外加成；挑战命途试炼（DestinyChallengeDB 2430 关）赢取奖励。</div>`;
+  h += `<div class="grid2" style="margin-top:10px"><div class="card hl"><div class="title"><span>命牌参悟</span><span>${cards}/${D.destiny.cards.length}</span></div><div class="small">已集命书 ${D.destiny.books.filter(b => D.destiny.cards.filter(c2 => c2.bookId === b.id).every(c2 => state.destiny.cards[c2.id])).length}/${D.destiny.books.length}</div><button class="btn primary" data-act="destinyDraw">参悟命牌（仙玉×100）</button></div><div class="card"><div class="title"><span>命途试炼</span><span>${Math.min(state.destiny.stage, list.length)}/${list.length}</span></div>${c ? `<div class="small">第 ${state.destiny.stage + 1} 重：${esc(c.name)} · 镇守 ${esc(mon ? mon.name : '命途之影')}</div><div class="small">奖励：${esc(rewardLabel(c.rewards || []))}</div>` : '<div class="small">已通关全部命途试炼。</div>'}<button class="btn primary" data-act="destinyChallenge">挑战命途试炼</button></div></div>`;
+  h += `<div class="row" style="margin-top:10px"><button class="btn" data-act="mahjongPlay">命牌雀戏（灵石×50，抽 3 张比同卷）</button><span class="small">${state.destiny.lastMahjong ? esc('上次：' + state.destiny.lastMahjong) : '三张命牌中若有同卷可获奖'}</span></div>`;
+  h += `<h3>命牌收集</h3><div class="grid3">` + D.destiny.cards.map(card => { const n = state.destiny.cards[card.id] || 0; return `<div class="card" style="${n ? '' : 'opacity:.55'}"><div class="title"><span>${esc(card.name)} <span class="tag t${Math.min(5, card.quality)}">${card.quality}阶</span></span><span class="small">${n ? '×' + n : '未参悟'}</span></div><div class="small">${esc(card.desc)}</div></div>`; }).join('') + `</div>`;
+  if (lastBattle) h += `<h3>最近一战</h3><div class="battlebox">${esc(lastBattle.lines.join('\n'))}</div>`;
+  return h;
+}
+
+function renderAuction() {
+  let h = `<h2>珍宝阁</h2><div class="desc">鉴宝（灵石×100/次）：判其品相（残破/瑕疵/颇佳/完美），从 108 件异宝中鉴出珍宝并获厚礼。</div>`;
+  h += `<div class="row" style="margin:8px 0"><button class="btn primary" data-act="auctionDraw">鉴宝一次</button><button class="btn" data-act="auctionDraw10">鉴宝十次</button><span class="small">累计鉴宝 ${fmt(state.auction.draws || 0)} 次 · 异宝 ${Object.keys(state.auction.owned || {}).length}/${D.auction.treasures.length}</span></div>`;
+  const owned = Object.entries(state.auction.owned || {}).map(([id, v]) => ({ id: Number(id), quality: (v && v.quality) || 0, count: (v && v.count) || 1 }));
+  h += `<h3>已收录异宝</h3>` + (owned.length ? `<div class="grid3">` + owned.slice(0, 60).map(o => `<div class="card"><div class="title"><span>异宝#${o.id}</span><span class="small">${['残破不堪', '略有瑕疵', '品相颇佳', '完美品相'][o.quality] || '异宝'} ×${o.count}</span></div><div class="small">加成：攻/血 +${((o.quality + 1) * 0.35).toFixed(2)}%</div></div>`).join('') + `</div>` : `<div class="small">尚未鉴得异宝。</div>`);
+  return h;
+}
+
+function renderGem() {
+  let h = `<h2>道玉</h2><div class="desc">琢玉（灵石×300/次）获得 10 类 15 阶道玉；最多镶嵌 4 类，两枚同阶可合成更高一阶。</div>`;
+  h += `<div class="row" style="margin:8px 0"><button class="btn primary" data-act="gemDraw">琢玉（灵石×300）</button><span class="small">已有 ${Object.keys(state.gems.owned).length} 种 · 镶嵌 ${Object.keys(state.gems.equipped).length}/4</span></div>`;
+  const eq = Object.entries(state.gems.equipped || {});
+  h += `<h3>已镶嵌</h3><div class="grid3">` + (eq.length ? eq.map(([t, id]) => { const g = GEM_BY_ID.get(Number(id)); if (!g) return ''; return `<div class="card hl"><div class="title"><span>${esc(g.name)}</span><span class="small">${g.type}类·${g.level}阶</span></div><div class="small">类型 ${g.type}（攻/血/防/速）</div></div>`; }).join('') : `<div class="small">尚未镶嵌道玉。</div>`) + `</div>`;
+  h += `<h3>道玉行囊</h3><div class="grid3">` + Object.entries(state.gems.owned || {}).map(([id, n]) => { const g = GEM_BY_ID.get(Number(id)); if (!g) return ''; return `<div class="card"><div class="title"><span>${esc(g.name)} <span class="tag">${g.level}阶</span></span><span class="small">×${n}</span></div><div class="small">类型 ${g.type} · 属性 ${esc(String(g.attr))}</div><div style="margin-top:4px"><button class="btn" data-act="gemEquip" data-id="${g.id}">镶嵌</button><button class="btn" data-act="gemMerge" data-id="${g.id}">合成（需 2 枚）</button></div></div>`; }).join('') + `</div>`;
+  return h;
+}
+
+function renderTalent() {
+  const owned = Object.keys(state.talents.owned || {}).length;
+  let h = `<h2>天赋</h2><div class="desc">参悟天赋（灵石×200/次），共 120 项、多种品质；重复获得可提升重数，每重提升全属性。</div>`;
+  h += `<div class="row" style="margin:8px 0"><button class="btn primary" data-act="talentDraw">参悟天赋（灵石×200）</button><span class="small">已悟 ${owned}/${D.talents.length}</span></div><div class="grid3">`;
+  h += D.talents.map(t => {
+    const lv = state.talents.owned[t.id] || 0;
+    if (!lv && owned >= 20) return '';
+    return `<div class="card" style="${lv ? '' : 'opacity:.5'}"><div class="title"><span>${esc(t.name)} <span class="tag t${Math.min(5, t.quality)}">${t.quality}阶</span></span><span class="small">${lv ? lv + '重' : '未悟'}</span></div><div class="small">${esc(t.desc)}</div></div>`;
+  }).join('') + `</div>`;
+  return h;
+}
+
+function renderMagic() {
+  const owned = Object.entries(state.magics.levels || {});
+  let h = `<h2>神通</h2><div class="desc">参悟神通（灵石×400/次），共 80 门。每门神通提升全属性，可消耗灵石继续突破（最高 20 重）。</div>`;
+  h += `<div class="row" style="margin:8px 0"><button class="btn primary" data-act="magicLearn">参悟神通（灵石×400）</button><span class="small">已悟 ${owned.length}/${D.magics.length} 门</span></div><div class="grid3">`;
+  for (const [id, lv] of owned) {
+    const m = MAGIC_BY_ID.get(Number(id)); if (!m) continue; const cost = Math.floor(250 * Math.pow(lv, 1.45) * (1 + m.quality * 0.25));
+    h += `<div class="card"><div class="title"><span>${esc(m.name)} <span class="tag t${Math.min(5, m.quality)}">${m.quality}阶</span></span><span class="small">${lv} 重</span></div><div class="small">${esc(m.desc)}</div><div style="margin-top:4px"><button class="btn" data-act="magicUpgrade" data-id="${m.id}">突破（灵石×${fmt(cost)}）</button></div></div>`;
+  }
+  return h + `</div>`;
+}
+
+function renderTreasure() {
+  const owned = Object.entries(state.treasures.owned || {});
+  let h = `<h2>法宝</h2><div class="desc">寻宝（仙玉×100/次）可得 664 件法宝（1~4 阶），重复法宝自动升星，每件法宝提供全属性加成。</div>`;
+  h += `<div class="row" style="margin:8px 0"><button class="btn primary" data-act="treasureDraw">寻宝（仙玉×100）</button><span class="small">已得 ${owned.length}/${D.magicTreasures.length}</span></div><div class="grid3">`;
+  for (const [id, n] of owned) {
+    const t = TREASURE_BY_ID.get(Number(id)); if (!t) continue;
+    h += `<div class="card"><div class="title"><span>${esc(t.name)} <span class="tag t${Math.min(5, t.quality)}">${t.quality}阶</span></span><span class="small">${n} 星</span></div><div class="small">${esc(String(t.desc || '').slice(0, 80))}</div></div>`;
+  }
+  return h + `</div>`;
+}
+
+function renderNeidan() {
+  const owned = Object.entries(state.neidan.owned || {});
+  let h = `<h2>灵兽内丹</h2><div class="desc">凝聚内丹（灵兽果×20/次），共 115 颗、1~4 阶；已凝内丹可温养提升重数，提供全属性加成。</div>`;
+  h += `<div class="row" style="margin:8px 0"><button class="btn primary" data-act="neidanDraw">凝聚内丹（灵兽果×20）</button><span class="small">灵兽果 ${fmt(state.items[C.PET_FRUIT] || 0)} · 已凝 ${owned.length}/${D.neidans.length}</span></div><div class="grid3">`;
+  for (const [id, lv] of owned) {
+    const n = NEIDAN_BY_ID.get(Number(id)); if (!n) continue; const cost = Math.floor(200 * Math.pow(lv, 1.4) * (1 + n.quality * 0.3));
+    h += `<div class="card"><div class="title"><span>${esc(n.name)} <span class="tag t${Math.min(5, n.quality)}">${n.quality}阶</span></span><span class="small">${lv} 重</span></div><div class="small">类型 ${n.type} · 每重提升全属性</div><div style="margin-top:4px"><button class="btn" data-act="neidanUpgrade" data-id="${n.id}">温养（灵石×${fmt(cost)}）</button></div></div>`;
+  }
+  return h + `</div>`;
+}
+
+function renderPupil() {
+  const list = state.pupils.list || [];
+  let h = `<h2>门徒</h2><div class="desc">招收门徒（灵石×600/次，最多 5 名），可消耗灵石培养。门徒等级与天资提供全属性加成。</div>`;
+  h += `<div class="row" style="margin:8px 0"><button class="btn primary" data-act="pupilRecruit">招收门徒（灵石×600）</button><span class="small">${list.length}/5</span></div><div class="grid2">`;
+  list.forEach((p, i) => {
+    const job = PUPIL_JOB_BY_ID.get(p.jobId), q = PUPIL_QUALITY_BY_ID.get(p.quality); const cost = Math.floor(150 * Math.pow(p.level, 1.35) * (1 + p.quality * 0.3));
+    h += `<div class="card"><div class="title"><span>${esc(job ? job.name : '门徒')} · ${esc(q ? q.name : '')} <span class="tag t${Math.min(5, p.quality)}">${p.quality}等</span></span><span class="small">Lv.${p.level}/50</span></div><div class="small">加成：攻/血 +${(p.level * 0.6 + p.quality * 0.5).toFixed(1)}%</div><button class="btn" data-act="pupilTrain" data-idx="${i}">培养（灵石×${fmt(cost)}）</button></div>`;
+  });
+  return h + `</div>`;
+}
+
+function renderCareer() {
+  const cur = CAREER_BY_ID.get(state.career.id) || D.careers[0]; const idx = (state.career.bossIdx || 0) % D.careerBosses.length; const b = D.careerBosses[idx];
+  let h = `<h2>职业</h2><div class="desc">选择道途职业（CareerDB 4 种），挑战 250 位职业首领获取奖励（CareerBossDB）。</div>`;
+  h += `<div class="grid2" style="margin-top:10px"><div class="card hl"><div class="title"><span>当前职业：${esc(cur ? cur.name : '—')}</span><span>胜场 ${state.career.wins || 0}</span></div><div class="small">${esc(cur ? cur.desc : '')}</div><div class="row" style="margin-top:4px">` + D.careers.map(c => `<button class="btn ${c.id === state.career.id ? 'primary' : ''}" data-act="careerSet" data-id="${c.id}">${esc(c.name)}</button>`).join('') + `</div></div><div class="card"><div class="title"><span>职业试炼</span><span>${idx + 1}/${D.careerBosses.length}</span></div>${b ? `<div class="small">对手：${esc(b.name)} · 奖励：${esc(rewardLabel(b.reward || []))}</div>` : ''}<button class="btn primary" data-act="careerChallenge">挑战职业首领</button></div></div>`;
+  if (lastBattle) h += `<h3>最近一战</h3><div class="battlebox">${esc(lastBattle.lines.join('\n'))}</div>`;
+  return h;
+}
+
+function renderStar() {
+  const lv = state.star.level || 0; const row = D.starLevels[lv]; const lv2 = state.reiki.level || 0; const rk = D.reikiLevels[lv2];
+  let h = `<h2>星图 · 灵脉 · 神器</h2><div class="desc">点亮星位（StarAtlasLevelDB 1200 星）、激活灵脉（ReikiDB 10 脉）、寻访神器（ArtifactDB 12 件），持续提升全属性。</div>`;
+  h += `<div class="grid2" style="margin-top:10px"><div class="card hl"><div class="title"><span>星图</span><span>${lv}/1200</span></div>${row ? `<div class="small">下一星位：第 ${row.stage} 重 · ${row.type} 象 · ${row.level} 级</div><div class="small">消耗：${esc(costText(row.cost))}</div>` : '<div class="small">星图已全数点亮。</div>'}<div class="small">当前加成：全属性 +${(lv * 0.15).toFixed(1)}%</div><div class="row" style="margin-top:4px"><button class="btn primary" data-act="starUp">点亮星位</button><button class="btn" data-act="buyStarItem">采曜（灵石×300 → 曜玉×50）</button></div><div class="small">曜玉·天乾：${fmt(state.items[100362] || 0)}</div></div>`;
+  h += `<div class="card"><div class="title"><span>灵脉</span><span>${lv2}/10</span></div>${rk ? `<div class="small">下一条灵脉：${rk.level} 重 · 效果 ${rk.effect}</div><div class="small">激活消耗：灵石×${fmt(Math.floor(600 * Math.pow(lv2 + 1, 1.7)))}</div>` : '<div class="small">灵脉已全数激活。</div>'}<div class="small">当前加成：攻/血 +${(lv2 * 1.2).toFixed(1)}%</div><button class="btn primary" data-act="reikiUp">激活灵脉</button></div></div>`;
+  h += `<h3>神器（${Object.keys(state.artifacts.owned || {}).length}/${D.artifacts.length}）</h3><div class="row"><button class="btn primary" data-act="artifactDraw">寻访神器（仙玉×300）</button><span class="small">每件神器提供攻/血 +4%、防 +3%（可升星）</span></div><div class="grid3">` + D.artifacts.map(a => { const n = state.artifacts.owned[a.id] || 0; return `<div class="card" style="${n ? '' : 'opacity:.55'}"><div class="title"><span>${esc(a.name)}</span><span class="small">${n ? n + '星' : '未获得'}</span></div><div class="small">${esc(String(a.desc || '').slice(0, 90))}</div></div>`; }).join('') + `</div>`;
+  return h;
+}
+
+function renderActivity() {
+  const act = state.activity;
+  let h = `<h2>活动</h2><div class="desc">每日签到、签到基金、召回绑定、豪运抽奖、灵兽对决等福利活动（对应新缓存子包 remoteSignInFund / remoteRecall / remoteHaoLuckyDraw / remotePupilRank1 等）。</div>`;
+  h += `<div class="grid2" style="margin-top:10px">`;
+  h += `<div class="card hl"><div class="title"><span>每日签到</span><span class="small">${act.lastSign === todayStr() ? '今日已签' : '可签到'}</span></div><div class="small">累计签到 ${act.signDays || 0} 天</div><button class="btn primary" data-act="activitySign">签到（仙玉100/仙桃20/御灵石5）</button></div>`;
+  h += `<div class="card"><div class="title"><span>签到基金</span><span class="small">${act.fundClaimed || 0}/7</span></div><div class="small">每累计签到 1 天可领一档，共 7 档丰厚奖励。</div><button class="btn" data-act="activityFund">领取下一档</button></div>`;
+  h += `<div class="card"><div class="title"><span>召回绑定</span><span class="small">${act.recall ? '已绑定' : '未绑定'}</span></div><div class="small">绑定召回关系立得仙玉×88、召唤令×1。</div><button class="btn" data-act="activityRecall">召回绑定</button></div>`;
+  h += `<div class="card"><div class="title"><span>豪运抽奖</span><span class="small">已抽 ${fmt(act.haoDraws || 0)} 次</span></div><div class="small">每次 60 仙玉，随机灵兽果/御灵石/灵石/召唤令/仙玉。</div><button class="btn primary" data-act="activityHaoDraw">抽一次（仙玉×60）</button><button class="btn" data-act="activityHaoDraw10">十连（仙玉×540）</button></div>`;
+  h += `<div class="card"><div class="title"><span>灵兽对决</span><span class="small">胜场 ${act.arenaWins || 0}</span></div><div class="small">上阵灵兽出战斗法（需至少 1 只上阵），胜得灵兽果×10、仙玉×20。</div><button class="btn" data-act="activityArena">入场（灵石×100）</button></div>`;
+  h += `<div class="card"><div class="title"><span>福蛙赐福</span><span class="small">已供奉 ${act.frogCount || 0} 次</span></div><div class="small">供奉仙玉×88，呱仙随机赐下御灵石/灵兽果/净瓶水/灵石/召唤令/仙玉。</div><button class="btn" data-act="frogBless">供奉（仙玉×88）</button></div>`;
+  h += `<div class="card"><div class="title"><span>联动邀请</span><span class="small">${act.linkage ? '已领取' : '未领取'}</span></div><div class="small">接受联动仙友邀请，立即领取仙玉×188、仙桃×100、召唤令×2。</div><button class="btn" data-act="linkageInvite">接受邀请</button></div>`;
+  h += `<div class="card"><div class="title"><span>转世重修</span><span class="small">第 ${state.rebirth.count || 0} 世</span></div><div class="small">境界达到第 101 重后可转世：境界/仙树/冒险重置，永久获得全属性 +20%/世。当前第 ${state.realm + 1} 重。</div><button class="btn" data-act="rebirth">转世重修</button></div>`;
+  h += `</div>`;
+  if (lastBattle) h += `<h3>最近一战</h3><div class="battlebox">${esc(lastBattle.lines.join('\n'))}</div>`;
+  return h;
+}
+
+function renderAncient() {
+  const list = D.pets.filter(p => ANCIENT_PET_SET.has(p.id));
+  let h = `<h2>太古灵兽</h2><div class="desc">满足条件后，可将灵兽转化为太古灵兽（PetsDB 中 5 阶稀有灵兽 116001~116004）。每次觉醒消耗 仙玉×300 + 御灵石×60，重复觉醒升星。</div>`;
+  h += `<div class="grid2" style="margin-top:10px">`;
+  for (const tm of list) {
+    const inst = state.pets[tm.id]; const sk = D.skills[tm.activeSkill]; const owned = !!inst;
+    h += `<div class="card ${owned ? 'hl' : ''}"><div class="title"><span>${esc(tm.name)} <span class="tag t5">5阶</span>${owned ? `<span class="tag">${inst.star || 0}星</span>` : ''}</span><span class="small">${owned ? ('Lv.' + inst.level) : '未觉醒'}</span></div><div class="small">${esc(tm.desc || '')}</div><div class="small" style="color:#7a3b1d">主动技能·${esc(sk ? sk.name : '—')}：${esc(skillText(sk))}</div><div class="small mono">攻 ${fmt(tm.atk)} 血 ${fmt(tm.hp)} 防 ${fmt(tm.def)}</div><div style="margin-top:4px"><button class="btn primary" data-act="ancientAwaken" data-id="${tm.id}">${owned ? '觉醒升星' : '太古转生'}（仙玉×300 + 御灵石×60）</button></div></div>`;
+  }
+  return h + `</div>`;
+}
+
+function renderAssistant() {
+  const owned = Object.entries(state.assistant.owned || {});
+  let h = `<h2>小助手</h2><div class="desc">招募小助手（仙玉×88/次，13 位），每位小助手提供属性加成；还可命令小助手一键领取任务、连续渡劫、升级仙树。</div>`;
+  h += `<div class="row" style="margin:8px 0"><button class="btn primary" data-act="assistantDraw">招募小助手（仙玉×88）</button><button class="btn" data-act="assistantClaimTasks">一键领取任务</button><button class="btn" data-act="assistantBreakthrough">连续渡劫</button><button class="btn" data-act="assistantUpgradeTree">升级仙树</button></div>`;
+  h += `<h3>已招募（${owned.length}/${D.assistantCharas.length}）</h3><div class="grid3">`;
+  for (const [id, n] of owned) {
+    const a = ASSISTANT_CHARA_BY_ID.get(Number(id)); if (!a) continue;
+    h += `<div class="card hl"><div class="title"><span>${esc(a.name)} <span class="tag t${Math.min(5, a.quality)}">${a.quality}阶</span></span><span class="small">${n} 阶</span></div><div class="small">${esc(a.desc)}</div><div class="small">加成：全属性 +${(a.quality * 1.2 * (1 + (n - 1) * 0.15)).toFixed(1)}%</div></div>`;
+  }
+  h += `</div><h3>助手特权（AssistantDB ${D.assistantPerks.length} 项）</h3><div class="grid3">` + D.assistantPerks.map(p => `<div class="card"><div class="title"><span>${esc(p.name)}</span><span class="small">系统#${p.system}</span></div><div class="small">${esc(p.desc)}</div></div>`).join('') + `</div>`;
+  return h;
+}
+
+function renderMode(mode) {
+  const dm = D.modes[mode]; const ms = state.modes[mode]; const info = modeStageInfo(mode); if (!dm || !info) return '<h2>试炼</h2>';
+  const roles = dm.roles; const curRole = roles.find(r => r.id === ms.role) || roles[0];
+  const descs = {
+    zhongkui: '钟馗捉鬼：以钟馗角色挑战 2356 只鬼物（ZhongKuiMonsterDB），逐层提升难度。',
+    xiyou: '西游降妖：以取经角色闯 1836 波关卡（XiYouStageDB），每 7 波有额外奖励。',
+    zombie: '轮回之地：以僵尸角色突破 51 处场景（ZombieStageDB），每 10 层为妖王。'
+  };
+  let h = `<h2>${modeLabel(mode)}</h2><div class="desc">${descs[mode] || ''}</div>`;
+  h += `<div class="grid2" style="margin-top:10px"><div class="card hl"><div class="title"><span>第 ${ms.stage + 1} 试炼</span><span class="small">已通关 ${ms.wins || 0} 次</span></div><div>对手：<b>${esc(info.name)}</b></div>`;
+  if (info.rewards && info.rewards.length) h += `<div class="small">关卡奖励：${esc(rewardLabel(info.rewards))}</div>`;
+  if (mode === 'zombie' && info.entry) h += `<div class="small">场景第 ${info.entry.id} 号 · 战力 ${fmt(info.entry.combatPower)}</div>`;
+  h += `<div style="margin-top:6px"><button class="btn primary" data-act="modeChallenge" data-mode="${mode}">挑战试炼</button></div></div>`;
+  h += `<div class="card"><div class="title"><span>出战角色</span><span class="small">${esc(curRole ? curRole.name : '—')}</span></div><div class="small">当前角色：${esc(curRole ? curRole.name : '—')}（类型 ${curRole ? curRole.type : '-'}）</div><select data-role-mode="${mode}" style="width:100%;margin-top:6px">` + roles.map(r => `<option value="${r.id}" ${r.id === ms.role ? 'selected' : ''}>${esc(r.name)}（${r.type}型）</option>`).join('') + `</select><div class="small">共有 ${roles.length} 位可选角色，切换后立即生效。</div></div></div>`;
+  if (lastBattle && currentTab === mode) h += `<h3>最近一战</h3><div class="battlebox">${esc(lastBattle.lines.join('\n'))}</div>`;
+  return h;
+}
+
+function renderUnion() {
+  const u = state.union; const lv = unionLevel();
+  let h = `<h2>妖盟</h2><div class="desc">创立/经营妖盟：捐献灵石积累盟经验与贡献，升级 8 类妖盟建筑，开启 23 级妖盟宝库，挑战 39 位妖盟首领（GameUnionDB / UnionBuildDB / UnionTreasureDB / UnionTreasureBossDB）。</div>`;
+  if (!u.created) {
+    h += `<div class="card hl" style="margin-top:10px"><div class="title"><span>尚未加入妖盟</span></div><div class="small">花费 仙玉×300 可创立「寻道妖盟」，获得初始盟经验 800、贡献 50。</div><button class="btn primary" data-act="unionCreate">创建妖盟（仙玉×300）</button></div>`;
+    return h;
+  }
+  const nextThreshold = D.union.levels.find(r => r.experience > 0 && r.experience > u.exp);
+  h += `<div class="grid2" style="margin-top:10px"><div class="card hl"><div class="title"><span>${esc(u.name)}</span><span>${lv} 级</span></div><div class="small">盟经验 ${fmt(u.exp)}${nextThreshold ? (' / 下一级 ' + fmt(nextThreshold.experience)) : ''} · 贡献 ${fmt(u.contrib)}</div><div class="small">今日捐献 ${u.donateCount || 0}/10 · 首领胜场 ${u.wins || 0} · 妖盟等级提供全属性 +${((lv - 1) * 1.5).toFixed(1)}%</div><div class="row" style="margin-top:4px"><button class="btn primary" data-act="unionDonate">捐献灵石×1000</button><button class="btn" data-act="unionTreasure">开启妖盟宝库（贡献×50）</button></div></div>`;
+  const boss = D.union.bosses.length ? D.union.bosses[(u.bossIdx || 0) % D.union.bosses.length] : null;
+  h += `<div class="card"><div class="title"><span>妖盟首领</span><span class="small">已击败 ${u.wins || 0} 位</span></div>${boss ? `<div class="small">当前首领：${esc(boss.name)}（${boss.level} 级 · 攻击 ${fmt(Number(boss.attack))}）</div>` : ''}<button class="btn primary" data-act="unionChallenge">挑战妖盟首领</button></div></div>`;
+  h += `<h3>妖盟建筑</h3><div class="grid3">`;
+  for (const g of unionBuildingGroups()) {
+    const cur = u.build[g.buildId] || 0; const next = g.rows.find(b => b.level === cur + 1);
+    h += `<div class="card"><div class="title"><span>${esc(g.name)}</span><span class="small">${cur} / ${g.rows.length} 级</span></div><div class="small">${esc(g.desc || '')}</div>${next ? `<div class="small">升级：盟经验 ${fmt(next.upNeed)} + 贡献 ${100 * next.level}</div><button class="btn" data-act="unionBuildUp" data-id="${g.buildId}">升级</button>` : `<div class="small">已达上限。</div>`}</div>`;
+  }
+  h += `</div><h3>妖盟联赛（UnionFightDB）</h3><div class="small">` + D.union.fights.map(f => esc(f.name)).join(' · ') + `</div>`;
+  if (lastBattle) h += `<h3>最近一战</h3><div class="battlebox">${esc(lastBattle.lines.join('\n'))}</div>`;
+  return h;
+}
+
+function renderCave() {
+  const c = state.cave;
+  let h = `<h2>洞府 · 福地</h2><div class="desc">探索洞府福地（HomelandRewardDB 35 档），福地随时间成熟后收取仙玉/净瓶水；扩建洞府提升收益倍率与全属性。</div>`;
+  h += `<div class="grid2" style="margin-top:10px"><div class="card hl"><div class="title"><span>洞府</span><span>${c.level} 级</span></div><div class="small">已探索 ${fmt(c.explores || 0)} 次 · 福地槽位 ${c.plots.length}/3 · 收益倍率 ×${(1 + ((c.level || 1) - 1) * 0.25).toFixed(2)}</div><div class="small">当前加成：全属性 +${((c.level || 1) * 0.8 + (c.explores || 0) * 0.02).toFixed(1)}%</div><div class="row" style="margin-top:4px"><button class="btn primary" data-act="caveExplore">探索福地（灵石×50）</button><button class="btn" data-act="caveUpgrade">扩建洞府（灵石×${fmt(500 * c.level)} + 仙玉×${fmt(100 * c.level)}）</button></div></div></div>`;
+  h += `<div class="grid3" style="margin-top:10px">`;
+  for (let i = 0; i < 3; i++) {
+    const p = c.plots[i];
+    if (!p) { h += `<div class="card"><div class="title"><span>福地 ${i + 1}</span><span class="tag">空地</span></div><div class="small">尚未发现</div></div>`; continue; }
+    const ready = Date.now() >= p.readyAt; const left = Math.max(0, Math.ceil((p.readyAt - Date.now()) / 1000));
+    h += `<div class="card ${ready ? 'hl' : ''}"><div class="title"><span>${p.level} 级福地</span><span class="small">${ready ? '可收取' : '余 ' + left + ' 秒'}</span></div><div class="small">产出：${p.reward.map(r => esc(nameOf(r.id)) + '×' + r.count).join('、')}</div><div style="margin-top:4px"><button class="btn ${ready ? 'primary' : ''}" data-act="caveCollect" data-idx="${i}">${ready ? '收取' : '等待成熟'}</button></div></div>`;
+  }
+  return h + `</div>`;
+}
+
 function renderContent() {
   const c = document.getElementById('content');
   switch (currentTab) {
@@ -802,6 +1859,33 @@ function renderContent() {
     case 'tasks': c.innerHTML = renderTasks(); break;
     case 'codex': c.innerHTML = renderCodex(); break;
     case 'save': c.innerHTML = renderSave(); break;
+    // 拓展玩法
+    case 'spirit': c.innerHTML = renderSpirit(); break;
+    case 'mount': c.innerHTML = renderMount(); break;
+    case 'tower': c.innerHTML = renderTower(); break;
+    case 'elixir': c.innerHTML = renderElixir(); break;
+    case 'fishing': c.innerHTML = renderFishing(); break;
+    case 'yard': c.innerHTML = renderYard(); break;
+    case 'destiny': c.innerHTML = renderDestiny(); break;
+    case 'auction': c.innerHTML = renderAuction(); break;
+    case 'gem': c.innerHTML = renderGem(); break;
+    case 'talent': c.innerHTML = renderTalent(); break;
+    case 'magic': c.innerHTML = renderMagic(); break;
+    case 'treasure': c.innerHTML = renderTreasure(); break;
+    case 'neidan': c.innerHTML = renderNeidan(); break;
+    case 'pupil': c.innerHTML = renderPupil(); break;
+    case 'career': c.innerHTML = renderCareer(); break;
+    case 'star': c.innerHTML = renderStar(); break;
+    case 'activity': c.innerHTML = renderActivity(); break;
+    // 第四批
+    case 'ancient': c.innerHTML = renderAncient(); break;
+    case 'assistant': c.innerHTML = renderAssistant(); break;
+    case 'zhongkui': c.innerHTML = renderMode('zhongkui'); break;
+    case 'xiyou': c.innerHTML = renderMode('xiyou'); break;
+    case 'zombie': c.innerHTML = renderMode('zombie'); break;
+    case 'union': c.innerHTML = renderUnion(); break;
+    case 'cave': c.innerHTML = renderCave(); break;
+    default: c.innerHTML = renderTree(); break;
   }
 }
 function renderAll() { renderStatus(); renderTabs(); renderContent(); renderLog(); }
@@ -824,6 +1908,69 @@ function doAction(act, el) {
     case 'breakthrough': breakthrough(); break;
     case 'buyShop': buyShop(Number(el.dataset.id)); break;
     case 'claimTask': claimTask(Number(el.dataset.id)); break;
+    // ===== 拓展玩法动作 =====
+    case 'summonSpirit': summonSpirit(); break;
+    case 'toggleSpirit': toggleSpirit(Number(el.dataset.id)); break;
+    case 'starSpirit': starSpirit(Number(el.dataset.id)); break;
+    case 'mountTrain': mountTrain(); break;
+    case 'mountAdvance': mountAdvance(); break;
+    case 'toggleMountSkin': toggleMountSkin(Number(el.dataset.id)); break;
+    case 'towerChallenge': towerChallenge(); break;
+    case 'towerAuto': towerAuto(); break;
+    case 'elixirPlant': elixirPlant(); break;
+    case 'elixirForce': elixirForce(Number(el.dataset.idx)); break;
+    case 'elixirHarvest': elixirHarvest(Number(el.dataset.idx)); break;
+    case 'elixirCraft': elixirCraft(Number(el.dataset.id)); break;
+    case 'elixirLevelUp': elixirLevelUp(); break;
+    case 'fishCast': fishCast(1); break;
+    case 'fishCast10': fishCast(10); break;
+    case 'yardUpgrade': yardUpgrade(Number(el.dataset.id)); break;
+    case 'destinyDraw': destinyDraw(); break;
+    case 'destinyChallenge': destinyChallenge(); break;
+    case 'auctionDraw': auctionDraw(1); break;
+    case 'auctionDraw10': auctionDraw(10); break;
+    case 'gemDraw': gemDraw(); break;
+    case 'gemEquip': gemEquip(Number(el.dataset.id)); break;
+    case 'gemMerge': gemMerge(Number(el.dataset.id)); break;
+    case 'talentDraw': talentDraw(); break;
+    case 'magicLearn': magicLearn(); break;
+    case 'magicUpgrade': magicUpgrade(Number(el.dataset.id)); break;
+    case 'treasureDraw': treasureDraw(); break;
+    case 'neidanDraw': neidanDraw(); break;
+    case 'neidanUpgrade': neidanUpgrade(Number(el.dataset.id)); break;
+    case 'pupilRecruit': pupilRecruit(); break;
+    case 'pupilTrain': pupilTrain(Number(el.dataset.idx)); break;
+    case 'careerSet': careerSet(Number(el.dataset.id)); break;
+    case 'careerChallenge': careerChallenge(); break;
+    case 'starUp': starUp(); break;
+    case 'buyStarItem': buyStarItem(); break;
+    case 'reikiUp': reikiUp(); break;
+    case 'artifactDraw': artifactDraw(); break;
+    case 'activitySign': activitySign(); break;
+    case 'activityFund': activityFund(); break;
+    case 'activityRecall': activityRecall(); break;
+    case 'activityHaoDraw': activityHaoDraw(1); break;
+    case 'activityHaoDraw10': activityHaoDraw(10); break;
+    case 'activityArena': activityArena(); break;
+    // 第四批
+    case 'ancientAwaken': ancientAwaken(Number(el.dataset.id)); break;
+    case 'assistantDraw': assistantDraw(); break;
+    case 'assistantClaimTasks': assistantClaimTasks(); break;
+    case 'assistantBreakthrough': assistantBreakthrough(); break;
+    case 'assistantUpgradeTree': assistantUpgradeTree(); break;
+    case 'modeChallenge': modeChallenge(el.dataset.mode); break;
+    case 'frogBless': frogBless(); break;
+    case 'linkageInvite': linkageInvite(); break;
+    case 'rebirth': rebirth(); break;
+    case 'mahjongPlay': mahjongPlay(); break;
+    case 'unionCreate': unionCreate(); break;
+    case 'unionDonate': unionDonate(); break;
+    case 'unionBuildUp': unionBuildUp(Number(el.dataset.id)); break;
+    case 'unionTreasure': unionTreasure(); break;
+    case 'unionChallenge': unionChallenge(); break;
+    case 'caveExplore': caveExplore(); break;
+    case 'caveCollect': caveCollect(Number(el.dataset.idx)); break;
+    case 'caveUpgrade': caveUpgrade(); break;
     case 'saveNow': saveNow(); addLog('已保存当前道途。', 'sys'); break;
     case 'exportSave': { const box = document.getElementById('savebox'); importText = JSON.stringify(state); box.value = importText; addLog('已导出存档到文本框。', 'sys'); break; }
     case 'importSave': { const box = document.getElementById('savebox'); try { const p = JSON.parse(box.value); if (!p || typeof p !== 'object') throw new Error('格式错误'); localStorage.setItem(SAVE_KEY, JSON.stringify(p)); location.reload(); } catch (e) { alert('导入失败：' + e.message); } break; }
@@ -849,8 +1996,13 @@ function boot() {
   document.getElementById('content').addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; doAction(b.dataset.act, b);
   });
+  document.getElementById('content').addEventListener('change', e => {
+    const sel = e.target.closest('[data-role-mode]'); if (!sel) return;
+    modeSetRole(sel.dataset.roleMode, Number(sel.value)); saveSoon(); renderAll();
+  });
   setInterval(() => {
-    if (state.autoChop) { chopOnce({ silent: false }); renderStatus(); renderLog(); if (currentTab === 'tree' || currentTab === 'equip') renderContent(); }
+    if (state.autoChop) { chopOnce({ silent: false }); renderStatus(); renderLog(); if (['tree', 'equip', 'elixir', 'activity', 'cave'].includes(currentTab)) renderContent(); }
+    else if (['elixir', 'cave'].includes(currentTab)) renderContent();
     saveNow();
   }, 1000);
   window.addEventListener('beforeunload', saveNow);
@@ -859,7 +2011,18 @@ function boot() {
 window.__XDDQ = {
   getState: () => state, chopOnce, chopBatch, summonPet, doBattle, battleStage, breakthrough,
   getStats, upgradeTree, buyShop, claimTask, equipFromBag, dismantleItem, enhanceItem, levelPet,
-  togglePet, saveNow, fmt, SHOP_LIST, TASK_LIST, taskProgress
+  togglePet, saveNow, fmt, SHOP_LIST, TASK_LIST, taskProgress, getExtraMods, yardLevel,
+  // 拓展玩法
+  summonSpirit, toggleSpirit, starSpirit, mountTrain, mountAdvance, toggleMountSkin, towerChallenge, towerAuto,
+  elixirPlant, elixirForce, elixirHarvest, elixirCraft, elixirLevelUp, fishCast, yardUpgrade,
+  destinyDraw, destinyChallenge, auctionDraw, gemDraw, gemEquip, gemMerge, talentDraw,
+  magicLearn, magicUpgrade, treasureDraw, neidanDraw, neidanUpgrade, pupilRecruit, pupilTrain,
+  careerSet, careerChallenge, starUp, buyStarItem, reikiUp, artifactDraw,
+  activitySign, activityFund, activityRecall, activityHaoDraw, activityArena, renderAll, TABS,
+  ancientAwaken, assistantDraw, assistantClaimTasks, assistantBreakthrough, assistantUpgradeTree,
+  modeChallenge, modeSetRole, frogBless, linkageInvite, rebirth, mahjongPlay,
+  unionCreate, unionDonate, unionBuildUp, unionTreasure, unionChallenge, caveExplore, caveCollect, caveUpgrade,
+  setTab: (t) => { currentTab = t; renderAll(); return document.getElementById('content').innerHTML; }
 };
 boot();
 })();

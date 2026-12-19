@@ -155,18 +155,122 @@ for (const t of taskRows) {
 const sysRows = loadTable('SystemInfoDB');
 const systems = sysRows.map(s => ({ id: s.id, name: res(s.name), cond: res(s.condition) === '0' ? '' : res(s.condition), sort: Number(s.sort) || 0 }));
 
+// ===== 拓展玩法数据（第二批：由新缓存子包与更多静态 DB 驱动） =====
+
+// 神通（MagicDB + MagicLevelupDB；名称取对应碎片道具名去掉“碎片”）
+const magicRows = loadTable('MagicDB');
+const magics = magicRows.map(m => {
+  const it = itemMap.get(Number(m.itemId));
+  const raw = res(it ? it.name : '') || '';
+  return { id: m.id, name: raw.replace(/碎片$/, '') || ('神通#' + m.id), desc: res(it ? it.desc : '') || '', type: Number(m.type) || 1, quality: Number(m.quality) || 1, itemId: Number(m.itemId) || 0 };
+});
+const magicLevels = loadTable('MagicLevelupDB').map((r, i) => ({ level: Number(r.id) || i + 1, cost: parsePairs(r.cost), atk: Number(r.attack) || 0, hp: Number(r.hp) || 0, def: Number(r.defence) || 0 }));
+
+// 法宝（MagicTreasureDB）
+const magicTreasures = loadTable('MagicTreasureDB').map(m => ({ id: m.id, name: res(m.name), desc: res(m.desc) === '0' ? '' : res(m.desc), quality: Number(m.quality) || 1, type: Number(m.type) || 1 }));
+
+// 灵兽内丹（PetsNeidanDB）
+const neidans = loadTable('PetsNeidanDB').map(n => ({ id: n.id, name: res(n.name), type: Number(n.type) || 1, quality: Number(n.quality) || 1, weight: Number(n.weight) || 100 }));
+
+// 天赋（TalentDB）
+const talents = loadTable('TalentDB').map(t => ({ id: t.id, name: res(t.name), desc: res(t.desc), quality: Number(t.quality) || 1, type: Number(t.type) || 1, levelMax: Math.max(1, Number(String(t.level).split('|')[1]) || 10) }));
+
+// 道玉（GemstoneDB）
+const gemstones = loadTable('GemstoneDB').map(g => ({ id: g.id, name: res(g.name), type: Number(g.type) || 1, level: Number(g.level) || 1, attr: g.attr, attrType: Number(g.attrType) || 0 }));
+const gemLevels = loadTable('GemstoneLevelDB').map(g => ({ id: g.id, type: Number(g.type) || 1, level: Number(g.level) || 1, mainStone: Number(g.mainStone) || 2, ancila: Number(g.ancila) || 1, prob: Number(g.prob) || 1000 }));
+
+// 丹道（Elixir* 系列）
+const elixirHerbs = loadTable('ElixirHerbDB').map(h => ({ id: h.id, name: res(h.name), quality: Number(h.quality) || 1, harvest: Number(h.harvestBaseReward) || 10, type: Number(h.type) || 1, grade: Number(h.grade) || 1 }));
+const elixirSeeds = loadTable('ElixirSeedDB').map(s => ({ id: s.id, name: res(s.name), quality: Number(s.quality) || 1, herbId: Number(s.unlockHerb) || 0, growTime: Number(s.growTime) || 6 }));
+const elixirRecipes = loadTable('ElixirRecipeDB').map(r => ({ id: r.id, name: res(r.name), quality: Number(r.quality) || 1, grade: Number(r.grade) || 1, herb: parsePairs(r.herb), pills: Number(r.baseTakePills) || 1 }));
+
+// 垂钓（FishDB）
+const fishes = loadTable('FishDB').map(f => ({ id: f.id, name: res(f.name), desc: res(f.desc) === '0' ? '' : res(f.desc), quality: Number(f.quality) || 1, type: Number(f.type) || 1, weight: Number(f.weight) || 100, reward: parsePairs(f.reward), attr: f.attr }));
+
+// 庭院（YardBuildingDB + YardLevelDB）
+const yardBuildings = loadTable('YardBuildingDB').filter(b => { const n = res(b.name); return n && !/杂物/.test(String(n)); }).map(b => ({ id: b.id, name: res(b.name), desc: res(b.desc) === '0' ? '' : res(b.desc), type: Number(b.type) || 1, quality: Number(b.quality) || 0, littleType: Number(b.littleType) || 0 }));
+const yardLevels = loadTable('YardLevelDB').map(y => ({ id: Number(y.id) || 1, prosperity: Number(y.prosperity) || 0, effectAttr: String(y.effectAttr || '0|0|0|0') })).sort((a, b) => a.id - b.id);
+
+// 命途 / 命牌（Destiny*）
+const destinyCards = loadTable('DestinyCardDB').map(c => ({ id: c.id, name: res(c.name), desc: res(c.desc), quality: Number(c.quality) || 1, bookId: Number(c.bookId) || 0 }));
+const destinyBooks = loadTable('DestinyCardBookDB').map(b => ({ id: b.id, name: res(b.name), destinyId: Number(b.destinyId) || 0 }));
+const destinyChallenges = loadTable('DestinyChallengeDB').map(c => ({ id: c.id, name: res(c.name), unlockLevel: Number(c.unlockLevel) || 0, monsterId: Number(c.monsterId) || 0, rewards: rewardList(c.rewards) })).sort((a, b) => a.id - b.id);
+const destinyQuests = loadTable('DestinyQuestDB').map(q => ({ id: q.id, name: res(q.name), desc: res(q.desc), reward: rewardList(q.reward), time: Number(q.time) || 0 }));
+
+// 珍宝阁（TreasureAuction*）
+function parseParts(str) {
+  return String(str || '').split('|').map(seg => seg.split(/[;,]/).map(x => { const m = x.match(/^(\d+)=(\d+)(?:,(\d+))?$/); return m ? { id: Number(m[1]), count: Number(m[2]), prob: m[3] ? Number(m[3]) : 0 } : null; }).filter(Boolean)).filter(s => s.length);
+}
+const auctionEntries = loadTable('TreasureAuctionEntriesDB').map(e => ({ id: e.id, quality: Number(e.quality) || 0, type: Number(e.type) || 1, name: res(e.name), weight: String(e.weight || '').split('|').map(Number) }));
+const auctionTreasures = loadTable('TreasureAuctionTreasureDB').map(t => ({ id: t.id, type: Number(t.type) || 1, weight: Number(t.weight) || 100, icon: t.icon, effect: Number(t.effect) || 0 }));
+const auctionRewards = loadTable('TreasureAuctionRewardDB').map(r => ({ id: r.id, level: Number(r.level) || 1, type: Number(r.type) || 1, segments: parseParts(r.reward) }));
+
+// 职业（CareerDB + CareerBossDB）
+const careers = loadTable('CareerDB').map(c => ({ id: c.id, name: res(c.name), desc: res(c.desc), effect: c.effect }));
+const careerBosses = loadTable('CareerBossDB').map(b => ({ id: b.id, sort: Number(b.sort) || 1, name: res(b.name), desc: res(b.desc), reward: rewardList(b.reward), repeatReward: rewardList(b.repeatReward), dayLimit: Number(b.dayLimit) || 1 })).sort((a, b) => a.sort - b.sort);
+
+// 门徒（Pupil*）
+const pupilJobs = loadTable('PupilJobDB').map(p => ({ id: p.id, name: res(p.name), sex: Number(p.sex) || 0 }));
+const pupilQualities = loadTable('PupilQualityDB').map(p => ({ id: p.id, name: res(p.name), desc: res(p.desc) }));
+const pupilLevels = loadTable('PupilLevelDB').map(p => ({ id: p.id, limit: Number(p.limit) || 2, levelLimit: Number(p.levelLimit) || 20, qualityWeight: String(p.qualityWeight || '').split('|').map(Number) }));
+
+// 星图（StarAtlasLevelDB）
+const starLevels = loadTable('StarAtlasLevelDB').map(s => ({ id: s.id, stage: Number(s.stage) || 1, type: Number(s.type) || 1, level: Number(s.level) || 1, cost: parsePairs(s.cost), attr: s.attr }));
+
+// 灵脉（ReikiDB）
+const reikiLevels = loadTable('ReikiDB').map(r => ({ id: r.id, condition: Number(r.condition) || 0, level: Number(r.level) || 1, effect: Number(r.effect) || 0, maxNum: Number(r.maxNum) || 0 }));
+
+// 神器（ArtifactDB / ArtifactLevelDB）
+const artifacts = loadTable('ArtifactDB').map(a => ({ id: a.id, name: res(a.name), desc: res(a.desc), slotType: String(a.slotType || '') }));
+const artifactLevels = loadTable('ArtifactLevelDB').map(a => ({ id: a.id, quality: Number(a.quality) || 1, cost: Number(a.cost) || 100, slot: Number(a.slot) || 1 }));
+
+// ===== 第三批：助手 / 钟馗 / 西游 / 轮回之地 =====
+const assistantCharas = loadTable('AssistantCharaDB').map(a => ({ id: a.id, name: res(a.name), desc: res(a.desc), quality: Number(a.quality) || 1, getType: Number(a.getType) || 0 }));
+const assistantPerks = loadTable('AssistantDB').map(a => ({ id: a.id, name: res(a.name), desc: res(a.desc), system: Number(a.system) || 0, sort: Number(a.sort) || 0 }));
+const zhongkuiRoles = loadTable('ZhongKuiRoleDB').map(r => ({ id: r.id, name: res(r.name), type: Number(r.type) || 1 })).slice(0, 200);
+const zhongkuiMonsters = loadTable('ZhongKuiMonsterDB').map(m => ({ id: m.id, type: Number(m.type) || 1, role: m.role, attack: Number(m.attack) || 10, hp: Number(m.hp) || 10, defense: Number(m.defense) || 0 }));
+const xiyouRoles = loadTable('XiYouRoleDB').map(r => ({ id: r.id, name: res(r.name), type: Number(r.type) || 1 }));
+const xiyouStages = loadTable('XiYouStageDB').map(s => ({ id: s.id, chapter: Number(s.chapter) || 1, stage: Number(s.stage) || 1, wave: Number(s.wave) || 1, reward: parsePairs(s.reward), nextStage: Number(s.nextStage) || 0 }));
+const zombieRoles = loadTable('ZombieRoleDB').map(r => ({ id: r.id, name: res(r.name), type: Number(r.type) || 1 }));
+const zombieStages = loadTable('ZombieStageDB').map(s => ({ id: s.id, name: res(s.name), money: s.money, exp: s.exp, combatPower: Number(s.combatPower) || 0 }));
+
+// ===== 第四批：妖盟 / 洞府福地 =====
+const unionLevels = loadTable('GameUnionDB').map(u => ({ id: Number(u.id) || 1, experience: Number(u.experience) || 0, maxPerson: Number(u.maxPerson) || 0 }));
+const unionBuildings = loadTable('UnionBuildDB').map(b => ({ id: b.id, name: res(b.name), desc: res(b.desc), buildId: Number(b.buildId) || 1, level: Number(b.level) || 1, upNeed: Number(b.upNeed) || 0 }));
+const unionFights = loadTable('UnionFightDB').map(f => ({ id: f.id, name: res(f.name) }));
+// 妖盟宝库奖励：把 “100005=30|100000=100,420;...” 拆成可抽取的 token 列表
+const unionTreasures = loadTable('UnionTreasureDB').map(t => {
+  const tokens = String(t.reward || '').split(/[|;]/).map(seg => { const m = seg.match(/^(\d+)=(\d+)/); return m ? { id: Number(m[1]), count: Number(m[2]) } : null; }).filter(Boolean);
+  return { id: Number(t.id) || 1, exp: Number(t.exp) || 0, tokens };
+});
+const unionBosses = loadTable('UnionTreasureBossDB').map(b => ({ id: b.id, name: res(b.name), desc: res(b.desc), level: Number(b.level) || 1, round: Number(b.round) || 20, attack: Number(b.attack) || 1 }));
+const homelandRewards = loadTable('HomelandRewardDB').map(h => ({ id: h.id, level: Number(h.level) || 1, weight: Number(h.weight) || 10, timeParam: Number(h.timeParam) || 1500, reward: parsePairs(h.reward) }));
+const homelandLevels = loadTable('HomelandLevelDB').map(h => ({ id: Number(h.id) || 1, cost: parsePairs(h.cost), weight: String(h.weight || '').split('|').map(Number) }));
+
 const strings = {
   realmDesc: realmDescs,
   slots: slotNames,
-  currencies: { 100000: '仙玉', 100003: '灵石', 100004: '仙桃', 100025: '净瓶水', 100009: '灵兽果', 100010: '御灵石', 100047: '昆仑铁', 100048: '紫灵金', 100054: '涤仙露', 100055: '不化岩', 100023: '召唤令', 100005: '庚金', 100006: '五色石' },
+  currencies: { 100000: '仙玉', 100003: '灵石', 100004: '仙桃', 100025: '净瓶水', 100009: '灵兽果', 100010: '御灵石', 100047: '昆仑铁', 100048: '紫灵金', 100054: '涤仙露', 100055: '不化岩', 100023: '召唤令', 100005: '庚金', 100006: '五色石', 100038: '道念', 100059: '神鸟灵液', 100099: '兽魂精魄', 100362: '曜玉·天乾', 100180: '道纹石' },
   ui: {}
 };
 
 const data = {
   meta: { game: '寻道大千·文字版', sourceAppId: 'wx09a75a3a7bb79b59', version: '4.3.00', generatedAt: new Date().toISOString() },
-  strings, realmNames, realms, equipTemplates, pets, spirits, skills, items: itemsOut, monsters, monsterLevels, stages, secretTower, clouds, cloudLevels, shops, tasks, systems, gameConfig
+  strings, realmNames, realms, equipTemplates, pets, spirits, skills, items: itemsOut, monsters, monsterLevels, stages, secretTower, clouds, cloudLevels, shops, tasks, systems, gameConfig,
+  magics, magicLevels, magicTreasures, neidans, talents, gemstones, gemLevels,
+  elixir: { herbs: elixirHerbs, seeds: elixirSeeds, recipes: elixirRecipes },
+  fishes, yard: { buildings: yardBuildings, levels: yardLevels },
+  destiny: { cards: destinyCards, books: destinyBooks, challenges: destinyChallenges, quests: destinyQuests },
+  auction: { entries: auctionEntries, treasures: auctionTreasures, rewards: auctionRewards },
+  careers, careerBosses, pupilJobs, pupilQualities, pupilLevels,
+  starLevels, reikiLevels, artifacts, artifactLevels,
+  assistantCharas, assistantPerks,
+  modes: { zhongkui: { roles: zhongkuiRoles, monsters: zhongkuiMonsters }, xiyou: { roles: xiyouRoles, stages: xiyouStages }, zombie: { roles: zombieRoles, stages: zombieStages } },
+  union: { levels: unionLevels, buildings: unionBuildings, fights: unionFights, treasures: unionTreasures, bosses: unionBosses },
+  homeland: { rewards: homelandRewards, levels: homelandLevels }
 };
 const js = 'window.TEXTGAME_DATA = ' + JSON.stringify(data) + ';\n';
 fs.writeFileSync(outDir + '/data.js', js, 'utf8');
 const kb = (Buffer.byteLength(js) / 1024).toFixed(0);
-console.log('data.js', kb + 'KB', 'realms', realms.length, 'equips', equipTemplates.length, 'pets', pets.length, 'spirits', spirits.length, 'tower', secretTower.length, 'clouds', clouds.length, 'cloudLevels', cloudLevels.length, 'items', itemsOut.length, 'monsters', monsters.length, 'stage', stages.length, 'shops', shops.length, 'tasks', tasks.length, 'systems', systems.length, 'skills', Object.keys(skills).length);
+console.log('data.js', kb + 'KB', 'realms', realms.length, 'equips', equipTemplates.length, 'pets', pets.length, 'spirits', spirits.length, 'tower', secretTower.length, 'clouds', clouds.length, 'cloudLevels', cloudLevels.length, 'items', itemsOut.length, 'monsters', monsters.length, 'stage', stages.length, 'shops', shops.length, 'tasks', tasks.length, 'systems', systems.length, 'skills', Object.keys(skills).length,
+  '| magics', magics.length, 'treasures', magicTreasures.length, 'neidans', neidans.length, 'talents', talents.length, 'gems', gemstones.length, 'elixirRecipes', elixirRecipes.length, 'fish', fishes.length, 'yard', yardBuildings.length, 'destinyCards', destinyCards.length, 'challenges', destinyChallenges.length, 'auctionT', auctionTreasures.length, 'careerBoss', careerBosses.length, 'star', starLevels.length);
